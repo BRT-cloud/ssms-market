@@ -32,8 +32,8 @@ export function TeacherLayout({
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] pb-24">
-      <header className="sticky top-0 z-30 border-b border-[#EDE6DB] bg-white/90 backdrop-blur-md">
+    <div className="min-h-dvh bg-[#FAF7F2] pb-24">
+      <header className="sticky top-0 z-30 border-b border-[#EDE6DB] bg-white/90 pt-safe backdrop-blur-md">
         <div className="mx-auto flex max-w-[480px] items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#D96B4F] text-white shadow-2xs">
@@ -48,7 +48,9 @@ export function TeacherLayout({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[#786B62]">{user.name} 선생님</p>
+              <p className="text-xs text-[#786B62]">
+                {user.name} 선생님{user.department ? ` · ${user.department}` : ''}
+              </p>
             </div>
           </div>
 
@@ -56,6 +58,7 @@ export function TeacherLayout({
             type="button"
             onClick={onRefreshUser}
             title="코인 잔액 새로고침"
+            aria-label={`현재 보유 코인 ${formatCoins(user.coins)}, 새로고침`}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#E8A838]/40 bg-[#FFF8E6] px-3 py-1.5 text-xs font-extrabold text-[#9A6300] transition hover:bg-[#FFF0CC]"
           >
             <Coins className="h-4 w-4 text-[#E8A838]" />
@@ -67,7 +70,7 @@ export function TeacherLayout({
 
       <main className="mx-auto max-w-[480px] px-4 py-4">{children}</main>
 
-      <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#EDE6DB] bg-white/95 pb-safe backdrop-blur-md">
+      <nav aria-label="하단 메뉴" className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#EDE6DB] bg-white/95 pb-safe backdrop-blur-md">
         <div className="mx-auto grid max-w-[480px] grid-cols-5 items-end px-2 py-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -78,6 +81,7 @@ export function TeacherLayout({
                   key={item.id}
                   type="button"
                   onClick={() => onChangeTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
                   className="flex flex-col items-center justify-center pb-0.5"
                 >
                   <div
@@ -90,7 +94,7 @@ export function TeacherLayout({
                     <Icon className="h-5 w-5" />
                   </div>
                   <span
-                    className={`mt-1 text-[10px] font-bold ${
+                    className={`mt-1 text-xs font-bold ${
                       active ? 'text-[#2F6F5E]' : 'text-[#D96B4F]'
                     }`}
                   >
@@ -104,12 +108,13 @@ export function TeacherLayout({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeTab(item.id)}
+                aria-current={active ? 'page' : undefined}
                 className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 transition ${
                   active ? 'text-[#D96B4F]' : 'text-[#786B62] hover:text-[#2C2420]'
                 }`}
               >
                 <Icon className={`h-5 w-5 ${active ? 'stroke-[2.4]' : ''}`} />
-                <span className={`text-[10px] ${active ? 'font-bold' : 'font-medium'}`}>
+                <span className={`text-xs ${active ? 'font-bold' : 'font-medium'}`}>
                   {item.label}
                 </span>
               </button>

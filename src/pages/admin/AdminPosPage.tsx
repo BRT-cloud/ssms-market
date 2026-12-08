@@ -31,8 +31,12 @@ export function AdminPosPage() {
   const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
 
   const loadProducts = async () => {
-    const list = await api.listProducts();
-    setProducts(list.filter((p) => p.isActive && p.stock > 0));
+    try {
+      const list = await api.listProducts();
+      setProducts(list.filter((p) => p.isActive && p.stock > 0));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '공예품 목록을 불러오지 못했습니다.');
+    }
   };
 
   useEffect(() => {
@@ -71,6 +75,7 @@ export function AdminPosPage() {
   );
 
   const handleScanTeacherQr = async (rawText: string) => {
+    if (lookingUp) return;
     setError('');
     const parsed = parseQrPayload(rawText);
     if (parsed.type !== 'pay') {

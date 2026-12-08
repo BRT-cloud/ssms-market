@@ -1,27 +1,57 @@
-import { Loader2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Loader2, RefreshCw } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { getStoredToken, setStoredToken } from './api/config';
+import { ApiError } from './api/gasApi';
 import { ConnectionSettingsModal } from './components/ConnectionSettingsModal';
-import { ProductPrintModal } from './components/ProductPrintModal';
 import { AuthPage } from './pages/AuthPage';
 import { HomeTab } from './pages/HomeTab';
 import { MarketTab } from './pages/MarketTab';
 import { ProfileTab } from './pages/ProfileTab';
-import { QrPayTab } from './pages/QrPayTab';
 import { QuizTab } from './pages/QuizTab';
 import { TeacherLayout, type TeacherTabId } from './pages/TeacherLayout';
-import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { AdminEventsPage } from './pages/admin/AdminEventsPage';
-import { AdminLayout, type AdminTabId } from './pages/admin/AdminLayout';
-import { AdminPosPage } from './pages/admin/AdminPosPage';
-import { AdminProductsPage } from './pages/admin/AdminProductsPage';
-import { AdminQuizzesPage } from './pages/admin/AdminQuizzesPage';
-import { AdminUsersPage } from './pages/admin/AdminUsersPage';
+import type { AdminTabId } from './pages/admin/AdminLayout';
 import type { DailyQuizState, Product, PublicEvent, User } from './types';
+
+// 초기 번들 경량화 (P2): 카메라 스캐너·관리자·인쇄 모달은 필요할 때만 지연 로드
+const QrPayTab = lazy(() => import('./pages/QrPayTab').then((m) => ({ default: m.QrPayTab })));
+const ProductPrintModal = lazy(() =>
+  import('./components/ProductPrintModal').then((m) => ({ default: m.ProductPrintModal }))
+);
+const AdminLayout = lazy(() =>
+  import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const AdminDashboard = lazy(() =>
+  import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const AdminPosPage = lazy(() =>
+  import('./pages/admin/AdminPosPage').then((m) => ({ default: m.AdminPosPage }))
+);
+const AdminProductsPage = lazy(() =>
+  import('./pages/admin/AdminProductsPage').then((m) => ({ default: m.AdminProductsPage }))
+);
+const AdminQuizzesPage = lazy(() =>
+  import('./pages/admin/AdminQuizzesPage').then((m) => ({ default: m.AdminQuizzesPage }))
+);
+const AdminEventsPage = lazy(() =>
+  import('./pages/admin/AdminEventsPage').then((m) => ({ default: m.AdminEventsPage }))
+);
+const AdminUsersPage = lazy(() =>
+  import('./pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage }))
+);
+
+function SectionSpinner() {
+  return (
+    <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 text-[#786B62]">
+      <Loader2 className="h-6 w-6 animate-spin text-[#D96B4F]" />
+      <p className="text-xs font-semibold">화면을 불러오고 있어요...</p>
+    </div>
+  );
+}
 
 export function App() {
   const [booting, setBooting] = useState(true);
+  const [bootError, setBootError] = useState('');
   const [user, setUser] = useState<User | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -51,6 +81,7 @@ export function App() {
 
   const restoreSession = useCallback(async () => {
     setBooting(true);
+    setBootError('');
     try {
       if (!getStoredToken()) {
         setUser(null);
@@ -68,9 +99,19 @@ export function App() {
         setEvents(eventRes);
         setProducts(prodRes);
       }
-    } catch {
-      setStoredToken('');
-      setUser(null);
+    } catch (err) {
+      // 인증 만료/오류인 경우에만 세션 토큰 삭제. 일시적 네트워크 오류는 재시도 화면 제공
+      const isAuthErr = err instanceof ApiError && err.isAuthError;
+      if (isAuthErr || !getStoredToken()) {
+        setStoredToken('');
+        setUser(null);
+      } else {
+        setBootError(
+          err instanceof Error
+            ? err.message
+            : '서버 연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.'
+        );
+      }
     } finally {
       setBooting(false);
     }
@@ -81,6 +122,7 @@ export function App() {
   }, [restoreSession]);
 
   const handleLoginSuccess = async (loggedInUser: User) => {
+    setBootError('');
     setUser(loggedInUser);
     if (loggedInUser.role === 'teacher') {
       setTeacherTab('home');
@@ -95,22 +137,65 @@ export function App() {
   };
 
   const handleLogout = async () => {
-    await api.logout();
-    setUser(null);
-    setDailyQuiz(null);
-    setEvents([]);
+    try {
+      await api.logout();
+    } catch {
+      // 네트워크 오류여도 로컬 로그아웃은 항상 완료
+    } finally {
+      setStoredToken('');
+      setUser(null);
+      setDailyQuiz(null);
+      setEvents([]);
+      setProducts([]);
+      setBootError('');
+    }
   };
 
   const handleOpenPrintAll = async () => {
-    const list = await api.listProducts();
-    setPrintProducts(list.filter((p) => p.isActive));
+    try {
+      const list = await api.listProducts();
+      setPrintProducts(list.filter((p) => p.isActive));
+    } catch {
+      // ignore
+    }
   };
 
   if (booting) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FAF7F2]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#FAF7F2]">
         <Loader2 className="h-8 w-8 animate-spin text-[#D96B4F]" />
         <p className="text-xs font-bold text-[#786B62]">마음공방을 준비하고 있어요...</p>
+      </div>
+    );
+  }
+
+  if (bootError && !user) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#FAF7F2] px-6 text-center">
+        <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#EDE6DB] bg-white p-6 shadow-sm">
+          <p className="text-sm font-extrabold text-[#2C2420]">연결을 확인하고 있어요</p>
+          <p className="text-xs leading-relaxed text-[#786B62]">{bootError}</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void restoreSession()}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#D96B4F] py-3 text-xs font-bold text-white hover:bg-[#C0563B]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              다시 시도
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStoredToken('');
+                setBootError('');
+              }}
+              className="rounded-2xl border border-[#EDE6DB] px-4 py-3 text-xs font-bold text-[#786B62]"
+            >
+              로그인 화면
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -123,24 +208,28 @@ export function App() {
           onOpenSettings={() => setSettingsOpen(true)}
         />
       ) : user.role === 'admin' ? (
-        <AdminLayout
-          activeTab={adminTab}
-          onChangeTab={setAdminTab}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onLogout={() => void handleLogout()}
-        >
-          {adminTab === 'dashboard' && (
-            <AdminDashboard
-              onNavigate={setAdminTab}
-              onOpenPrintAll={() => void handleOpenPrintAll()}
-            />
-          )}
-          {adminTab === 'pos' && <AdminPosPage />}
-          {adminTab === 'products' && <AdminProductsPage />}
-          {adminTab === 'quizzes' && <AdminQuizzesPage />}
-          {adminTab === 'events' && <AdminEventsPage />}
-          {adminTab === 'users' && <AdminUsersPage />}
-        </AdminLayout>
+        <Suspense fallback={<SectionSpinner />}>
+          <AdminLayout
+            activeTab={adminTab}
+            onChangeTab={setAdminTab}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onLogout={() => void handleLogout()}
+          >
+            <Suspense fallback={<SectionSpinner />}>
+              {adminTab === 'dashboard' && (
+                <AdminDashboard
+                  onNavigate={setAdminTab}
+                  onOpenPrintAll={() => void handleOpenPrintAll()}
+                />
+              )}
+              {adminTab === 'pos' && <AdminPosPage />}
+              {adminTab === 'products' && <AdminProductsPage />}
+              {adminTab === 'quizzes' && <AdminQuizzesPage />}
+              {adminTab === 'events' && <AdminEventsPage />}
+              {adminTab === 'users' && <AdminUsersPage />}
+            </Suspense>
+          </AdminLayout>
+        </Suspense>
       ) : (
         <TeacherLayout
           user={user}
@@ -185,14 +274,16 @@ export function App() {
             />
           )}
           {teacherTab === 'qr' && (
-            <QrPayTab
-              user={user}
-              products={products}
-              onRefreshData={loadTeacherData}
-              onCoinsChanged={(newBalance) =>
-                setUser((prev) => (prev ? { ...prev, coins: newBalance } : prev))
-              }
-            />
+            <Suspense fallback={<SectionSpinner />}>
+              <QrPayTab
+                user={user}
+                products={products}
+                onRefreshData={loadTeacherData}
+                onCoinsChanged={(newBalance) =>
+                  setUser((prev) => (prev ? { ...prev, coins: newBalance } : prev))
+                }
+              />
+            </Suspense>
           )}
           {teacherTab === 'market' && (
             <MarketTab
@@ -211,16 +302,22 @@ export function App() {
         </TeacherLayout>
       )}
 
-      <ConnectionSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onChanged={() => {
-          setUser(null);
-          void restoreSession();
-        }}
-      />
+      {settingsOpen && (
+        <ConnectionSettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onChanged={() => {
+            setUser(null);
+            void restoreSession();
+          }}
+        />
+      )}
 
-      <ProductPrintModal products={printProducts} onClose={() => setPrintProducts([])} />
+      {printProducts.length > 0 && (
+        <Suspense fallback={null}>
+          <ProductPrintModal products={printProducts} onClose={() => setPrintProducts([])} />
+        </Suspense>
+      )}
     </>
   );
 }

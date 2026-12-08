@@ -66,10 +66,10 @@ export function QrPayTab({
   };
 
   useEffect(() => {
-    if (subTab === 'my_pay_qr' && !payTokenInfo && !tokenLoading) {
+    if (subTab === 'my_pay_qr' && !payTokenInfo && !tokenLoading && !tokenError) {
       void issuePayToken();
     }
-  }, [subTab, payTokenInfo, tokenLoading]);
+  }, [subTab, payTokenInfo, tokenLoading, tokenError]);
 
   useEffect(() => {
     if (!payTokenInfo) return;
@@ -83,14 +83,23 @@ export function QrPayTab({
     return () => window.clearInterval(timer);
   }, [payTokenInfo]);
 
-  const handleProductQrScan = (rawText: string) => {
+  const handleProductQrScan = async (rawText: string) => {
     setScanError('');
     const parsed = parseQrPayload(rawText);
     if (parsed.type !== 'product') {
       setScanError('공예품 QR 코드가 아닙니다. 공예품 옆에 붙은 QR을 스캔해 주세요.');
       return;
     }
-    const found = products.find((p) => p.productId === parsed.productId);
+    let found = products.find((p) => p.productId === parsed.productId);
+    // 로그인 이후 새로 등록된 공예품일 수 있으므로 미발견 시 서버에서 1회 재조회
+    if (!found) {
+      try {
+        const latest = await api.listProducts();
+        found = latest.find((p) => p.productId === parsed.productId);
+      } catch {
+        // ignore
+      }
+    }
     if (!found) {
       setScanError('등록되지 않은 공예품 코드입니다.');
       return;
@@ -257,7 +266,7 @@ export function QrPayTab({
           ) : (
             <div className="rounded-3xl border border-[#EDE6DB] bg-white p-5 shadow-2xs">
               <QrScanner
-                onScan={handleProductQrScan}
+                onScan={(text) => void handleProductQrScan(text)}
                 title="공예품 QR 코드 스캔"
                 helperText="공예품 옆에 붙어 있는 가격표 QR을 비추면 바로 결제 화면이 열려요."
                 manualPlaceholder="예: CRAFTPAY:PROD:prd_keyring"

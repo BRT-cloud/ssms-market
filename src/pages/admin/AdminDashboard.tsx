@@ -22,12 +22,16 @@ interface AdminDashboardProps {
 export function AdminDashboard({ onNavigate, onOpenPrintAll }: AdminDashboardProps) {
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const load = async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await api.getAdminDashboard();
       setData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '대시보드 데이터를 불러오지 못했습니다.');
     } finally {
       setLoading(false);
     }
@@ -39,6 +43,11 @@ export function AdminDashboard({ onNavigate, onOpenPrintAll }: AdminDashboardPro
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-2xl bg-[#FDECE8] px-4 py-3 text-xs font-semibold text-[#A93D23]">
+          {error}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-[#2C2420]">우리반 마음공방 운영 현황</h1>

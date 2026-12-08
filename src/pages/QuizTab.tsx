@@ -191,13 +191,15 @@ export function QuizTab({
                 {currentQuiz.question}
               </h3>
 
-              <div className="mt-4 space-y-2.5">
+              <div role="radiogroup" aria-label="퀴즈 보기 선택" className="mt-4 space-y-2.5">
                 {currentQuiz.options.map((opt, idx) => {
                   const chosen = selectedIdx === idx;
                   return (
                     <button
                       key={idx}
                       type="button"
+                      role="radio"
+                      aria-checked={chosen}
                       onClick={() => setSelectedIdx(idx)}
                       className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left text-sm transition ${
                         chosen

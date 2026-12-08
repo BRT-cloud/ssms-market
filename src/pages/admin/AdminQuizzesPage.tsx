@@ -21,8 +21,12 @@ export function AdminQuizzesPage() {
   const [error, setError] = useState('');
 
   const load = async () => {
-    const list = await api.listAdminQuizzes();
-    setQuizzes(list);
+    try {
+      const list = await api.listAdminQuizzes();
+      setQuizzes(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '퀴즈 목록을 불러오지 못했습니다.');
+    }
   };
 
   useEffect(() => {
@@ -47,12 +51,22 @@ export function AdminQuizzesPage() {
 
   const handleDelete = async (quizId: string) => {
     if (!window.confirm('이 퀴즈를 삭제할까요?')) return;
-    await api.deleteQuiz(quizId);
-    await load();
+    setError('');
+    try {
+      await api.deleteQuiz(quizId);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '퀴즈 삭제에 실패했습니다.');
+    }
   };
 
   return (
     <div className="space-y-4">
+      {error && !editing && (
+        <div className="rounded-2xl bg-[#FDECE8] px-4 py-3 text-xs font-semibold text-[#A93D23]">
+          {error}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-[#2C2420]">장애인식개선 퀴즈 관리</h1>

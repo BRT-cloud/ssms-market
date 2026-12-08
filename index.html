@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#D96B4F" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -19,6 +19,15 @@
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
     />
     <title>마음공방 · 우리반 공예품 QR 코인 마켓</title>
+    <script>
+      // React 마운트 전에 발생하는 PWA 원터치 설치 이벤트를 놓치지 않도록 선제 캡처
+      window.__maeumDeferredInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__maeumDeferredInstallPrompt = e;
+        window.dispatchEvent(new Event('maeum-install-ready'));
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>

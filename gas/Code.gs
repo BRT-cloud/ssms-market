@@ -36,9 +36,40 @@ const HEADERS = {
   CoinLedger: ['ledgerId', 'userId', 'delta', 'balanceAfter', 'reasonType', 'refId', 'memo', 'createdAt'],
 };
 
+// 시트 자동 형변환(날짜/숫자)을 막기 위해 텍스트로 고정할 컬럼 외의 숫자·불리언 컬럼 목록
+const NUMERIC_OR_BOOL_COLUMNS = {
+  coins: true,
+  correctIndex: true,
+  rewardCoins: true,
+  selectedIndex: true,
+  earnedCoins: true,
+  maxParticipants: true,
+  priceCoins: true,
+  stock: true,
+  quantity: true,
+  totalCoins: true,
+  delta: true,
+  balanceAfter: true,
+  isActive: true,
+  isCorrect: true,
+};
+
+const APP_VERSION = '1.1.0';
 const DAILY_QUIZ_LIMIT = 3;
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30일
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 선생님 세션 30일
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 관리자 세션 12시간
 const PAY_TOKEN_TTL_MS = 1000 * 60 * 5; // 5분
+const DEFAULT_ADMIN_PIN = '0301';
+const MAX_IMAGE_URL_LENGTH = 45000; // 시트 셀 최대 50,000자 제한 대비
+
+// 로그인/코드 대입 공격 방지 (CacheService 기반)
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_SECONDS = 60 * 10; // 10분
+const EVENT_CODE_MAX_FAILURES = 5;
+
+// 요청 단위 시트 읽기 캐시 (doPost 시작 시 초기화)
+let REQUEST_CACHE = {};
+let SPREADSHEET_TZ = '';
 
 // ============================================================================
 // HTTP 진입점
@@ -51,7 +82,7 @@ function doGet() {
     ok: true,
     data: {
       service: 'maeum-craft-market',
-      version: '1.0.0',
+      version: APP_VERSION,
       sheetsReady,
       serverTime: nowIso(),
     },
@@ -59,6 +90,7 @@ function doGet() {
 }
 
 function doPost(e) {
+  REQUEST_CACHE = {};
   try {
     const rawBody = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
     const body = JSON.parse(rawBody);
@@ -123,7 +155,12 @@ function doPost(e) {
 
     // 쓰기/결제/로그인 액션은 ScriptLock으로 동시성 제어
     const lock = LockService.getScriptLock();
-    lock.waitLock(15000);
+    if (!lock.tryLock(20000)) {
+      return jsonResponse({
+        ok: false,
+        error: '지금 접속한 선생님이 많아 처리가 지연되고 있어요. 잠시 후 다시 시도해 주세요.',
+      });
+    }
     try {
       switch (action) {
         case 'auth.registerOrLogin':
@@ -212,9 +249,81 @@ function onOpen() {
     .createMenu('마음공방 관리')
     .addItem('시트 및 기본 데이터 초기화 (최초 1회)', 'setupSheets')
     .addItem('빈 상품ID · 활성상태 자동 채우기', 'fillMissingProductIds')
+    .addItem('기존 시트 데이터 형식 정리 (v1.1 업데이트 시 1회)', 'normalizeExistingSheets')
     .addSeparator()
-    .addItem('관리자 PIN을 0000으로 초기화', 'resetAdminPin')
+    .addItem('만료된 세션·결제토큰 정리', 'cleanupExpired')
+    .addItem('매일 자동 정리 트리거 설치', 'installCleanupTrigger')
+    .addSeparator()
+    .addItem('관리자 PIN을 0301로 초기화', 'resetAdminPin')
     .addToUi();
+}
+
+// v1.0 시트에서 자동 형변환된 날짜/숫자 값을 텍스트로 되돌리고, 이후 형변환을 막는 서식을 적용합니다.
+function normalizeExistingSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let fixedCells = 0;
+  Object.keys(HEADERS).forEach((sheetName) => {
+    const sheet = ss.getSheetByName(sheetName);
+    if (!sheet) return;
+    applyTextFormats(sheet, sheetName);
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) return;
+    const headers = HEADERS[sheetName];
+    const range = sheet.getRange(2, 1, lastRow - 1, headers.length);
+    const values = range.getValues();
+    let changed = false;
+    values.forEach((row) => {
+      headers.forEach((h, idx) => {
+        if (NUMERIC_OR_BOOL_COLUMNS[h]) return;
+        const v = row[idx];
+        if (v instanceof Date || typeof v === 'number') {
+          row[idx] = normalizeCell(h, v);
+          changed = true;
+          fixedCells += 1;
+        }
+      });
+    });
+    if (changed) range.setValues(values);
+  });
+  REQUEST_CACHE = {};
+  return notifyUser(
+    '형식 정리 완료: ' +
+      fixedCells +
+      '개 셀을 텍스트로 변환했습니다.\n※ 앞자리 0이 사라진 숫자 비밀코드(예: 0505 → 505)는 Events 시트에서 직접 다시 입력해 주세요.'
+  );
+}
+
+function cleanupExpired() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return '다른 작업이 진행 중이라 정리를 건너뛰었습니다.';
+  try {
+    return cleanupExpiredUnlocked();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function cleanupExpiredUnlocked() {
+  REQUEST_CACHE = {};
+  const nowMs = Date.now();
+  const removedSessions = deleteRowsWhere(SHEET_NAMES.SESSIONS, (row) => {
+    const t = new Date(row.expiresAt).getTime();
+    return !t || t < nowMs;
+  });
+  const removedTokens = deleteRowsWhere(SHEET_NAMES.PAY_TOKENS, (row) => {
+    const t = new Date(row.expiresAt).getTime();
+    // 사용 완료되었거나 만료 후 1시간 지난 토큰 삭제
+    return !!row.usedAt || !t || t < nowMs - 1000 * 60 * 60;
+  });
+  return notifyUser('정리 완료: 세션 ' + removedSessions + '건, 결제토큰 ' + removedTokens + '건 삭제');
+}
+
+function installCleanupTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter((t) => t.getHandlerFunction() === 'cleanupExpired')
+    .forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('cleanupExpired').timeBased().everyDays(1).atHour(3).create();
+  return notifyUser('매일 새벽 3시에 만료 데이터를 자동 정리하도록 설정했습니다.');
 }
 
 function fillMissingProductIds() {
@@ -266,8 +375,9 @@ function resetAdminPin() {
   const props = PropertiesService.getScriptProperties();
   const salt = makeId('adm');
   props.setProperty('ADMIN_PIN_SALT', salt);
-  props.setProperty('ADMIN_PIN_HASH', hashPin('0000', salt));
-  return notifyUser('관리자 PIN 번호를 기본값(0000)으로 초기화했습니다.');
+  props.setProperty('ADMIN_PIN_HASH', hashPin(DEFAULT_ADMIN_PIN, salt));
+  clearFailures('admin');
+  return notifyUser('관리자 PIN 번호를 0301로 초기화했습니다.');
 }
 
 function notifyUser(message) {
@@ -297,6 +407,7 @@ function setupSheets() {
       sheet.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#F3EDE2');
       sheet.setFrozenRows(1);
     }
+    applyTextFormats(sheet, sheetName);
   });
 
   // 기본 관리자 PIN('0000') 초기화 (이미 설정되어 있으면 덮어쓰지 않음)
@@ -304,7 +415,7 @@ function setupSheets() {
   if (!props.getProperty('ADMIN_PIN_HASH')) {
     const salt = makeId('adm');
     props.setProperty('ADMIN_PIN_SALT', salt);
-    props.setProperty('ADMIN_PIN_HASH', hashPin('0000', salt));
+    props.setProperty('ADMIN_PIN_HASH', hashPin(DEFAULT_ADMIN_PIN, salt));
   }
 
   // 기본 퀴즈 시드 입력
@@ -384,18 +495,24 @@ function handleRegisterOrLogin(payload) {
   if (!/^\d{4}$/.test(pin)) throw new Error('PIN 번호는 숫자 4자리로 입력해 주세요.');
 
   const users = readObjects(SHEET_NAMES.USERS);
-  const existing = users.find((u) => String(u.name).trim() === name);
+  const sameNameUsers = users.filter((u) => String(u.name).trim() === name);
 
   if (mode === 'register') {
-    if (existing) {
-      throw new Error('이미 등록된 성함입니다. 로그인 탭에서 PIN 번호로 접속해 주세요.');
+    if (!department) {
+      throw new Error('담당/소속(예: 3학년 2반, 보건실)을 입력해 주세요. (동명이인 구분에 사용됩니다)');
+    }
+    const duplicate = sameNameUsers.find(
+      (u) => String(u.department || '').trim() === department
+    );
+    if (duplicate) {
+      throw new Error('이미 등록된 성함과 소속입니다. 로그인 탭에서 PIN 번호로 접속해 주세요.');
     }
     const salt = makeId('slt');
     const now = nowIso();
     const newUser = {
       userId: makeId('usr'),
       name,
-      department: department || '선생님',
+      department,
       pinHash: hashPin(pin, salt),
       pinSalt: salt,
       coins: 0,
@@ -408,12 +525,27 @@ function handleRegisterOrLogin(payload) {
     return { token, user: sanitizeUser(newUser) };
   }
 
-  if (!existing) {
-    throw new Error('등록되지 않은 성함입니다. [간편 가입] 탭에서 먼저 등록해 주세요.');
+  if (sameNameUsers.length === 0) {
+    throw new Error('등록되지 않은 성함입니다. [처음 오셨나요?] 탭에서 먼저 등록해 주세요.');
   }
+
+  let existing = null;
+  if (department) {
+    existing = sameNameUsers.find((u) => String(u.department || '').trim() === department) || null;
+    if (!existing) {
+      throw new Error('입력하신 성함과 소속이 일치하는 계정을 찾을 수 없습니다.');
+    }
+  } else if (sameNameUsers.length > 1) {
+    throw new Error('동명이인 선생님이 계십니다. 담당/소속을 함께 입력해 로그인해 주세요.');
+  } else {
+    existing = sameNameUsers[0];
+  }
+  const failKey = 'login:' + existing.userId;
+  assertNotLocked(failKey);
   if (hashPin(pin, existing.pinSalt) !== existing.pinHash) {
-    throw new Error('PIN 번호가 일치하지 않습니다.');
+    recordFailure(failKey, 'PIN 번호가 일치하지 않습니다.');
   }
+  clearFailures(failKey);
   updateObjectById(SHEET_NAMES.USERS, 'userId', existing.userId, { lastLoginAt: nowIso() });
   const token = createSession(existing.userId, 'teacher');
   return { token, user: sanitizeUser(existing) };
@@ -423,46 +555,52 @@ function handleAdminLogin(payload) {
   const pin = String(payload.pin || '').trim();
   if (!/^\d{4}$/.test(pin)) throw new Error('관리자 PIN 4자리를 입력해 주세요.');
 
+  assertNotLocked('admin');
+  const { salt, savedHash } = getAdminPinRecord();
+  if (hashPin(pin, salt) !== savedHash) {
+    recordFailure('admin', '관리자 PIN 번호가 올바르지 않습니다.');
+  }
+  clearFailures('admin');
+
+  const token = createSession('ADMIN', 'admin');
+  return {
+    token,
+    user: buildAdminUser(nowIso()),
+  };
+}
+
+function buildAdminUser(createdAt) {
+  return {
+    userId: 'ADMIN',
+    name: '담당 교사',
+    department: '관리자',
+    coins: 0,
+    role: 'admin',
+    createdAt,
+  };
+}
+
+function getAdminPinRecord() {
   const props = PropertiesService.getScriptProperties();
   let salt = props.getProperty('ADMIN_PIN_SALT');
   let savedHash = props.getProperty('ADMIN_PIN_HASH');
   if (!salt || !savedHash) {
     salt = makeId('adm');
-    savedHash = hashPin('0000', salt);
+    savedHash = hashPin(DEFAULT_ADMIN_PIN, salt);
     props.setProperty('ADMIN_PIN_SALT', salt);
     props.setProperty('ADMIN_PIN_HASH', savedHash);
   }
+  return { salt, savedHash };
+}
 
-  if (hashPin(pin, salt) !== savedHash) {
-    throw new Error('관리자 PIN 번호가 올바르지 않습니다.');
-  }
-
-  const token = createSession('ADMIN', 'admin');
-  return {
-    token,
-    user: {
-      userId: 'ADMIN',
-      name: '담당 교사',
-      department: '관리자',
-      coins: 0,
-      role: 'admin',
-      createdAt: nowIso(),
-    },
-  };
+function isAdminPinDefault() {
+  const { salt, savedHash } = getAdminPinRecord();
+  return hashPin(DEFAULT_ADMIN_PIN, salt) === savedHash;
 }
 
 function handleAuthMe(session) {
   if (session.role === 'admin') {
-    return {
-      user: {
-        userId: 'ADMIN',
-        name: '담당 교사',
-        department: '관리자',
-        coins: 0,
-        role: 'admin',
-        createdAt: session.createdAt,
-      },
-    };
+    return { user: buildAdminUser(session.createdAt) };
   }
   const user = findUserById(session.userId);
   if (!user) throw new Error('사용자 정보를 찾을 수 없습니다.');
@@ -476,9 +614,12 @@ function handleChangePin(userId, payload) {
 
   const user = findUserById(userId);
   if (!user) throw new Error('사용자를 찾을 수 없습니다.');
+  const failKey = 'login:' + userId;
+  assertNotLocked(failKey);
   if (hashPin(currentPin, user.pinSalt) !== user.pinHash) {
-    throw new Error('현재 PIN 번호가 일치하지 않습니다.');
+    recordFailure(failKey, '현재 PIN 번호가 일치하지 않습니다.');
   }
+  clearFailures(failKey);
   const newSalt = makeId('slt');
   updateObjectById(SHEET_NAMES.USERS, 'userId', userId, {
     pinSalt: newSalt,
@@ -501,7 +642,6 @@ function handleLogout(token) {
 function handleQuizGetDaily(userId) {
   const dateKey = getKstDateKey();
   const allQuizzes = readObjects(SHEET_NAMES.QUIZZES);
-  const activeQuizzes = allQuizzes.filter((q) => toBool(q.isActive));
   const quizMap = {};
   allQuizzes.forEach((q) => {
     quizMap[q.quizId] = q;
@@ -509,20 +649,9 @@ function handleQuizGetDaily(userId) {
 
   const userLogs = readObjects(SHEET_NAMES.QUIZ_LOGS).filter((l) => l.userId === userId);
   const todayLogs = userLogs.filter((l) => String(l.dateKey) === dateKey);
-  const answeredTodayIds = new Set(todayLogs.map((l) => l.quizId));
-  const answeredEverIds = new Set(userLogs.map((l) => l.quizId));
 
-  let currentQuiz = null;
-  if (todayLogs.length < DAILY_QUIZ_LIMIT && activeQuizzes.length > 0) {
-    const unseen = activeQuizzes.filter((q) => !answeredEverIds.has(q.quizId));
-    const notToday = activeQuizzes.filter((q) => !answeredTodayIds.has(q.quizId));
-    const pool = unseen.length > 0 ? unseen : notToday;
-    if (pool.length > 0) {
-      const seed = hashNumber(userId + ':' + dateKey + ':' + todayLogs.length);
-      const picked = pool[seed % pool.length];
-      currentQuiz = toPublicQuiz(picked);
-    }
-  }
+  const picked = pickCurrentQuiz(userId, dateKey, allQuizzes, userLogs, todayLogs);
+  const currentQuiz = picked ? toPublicQuiz(picked) : null;
 
   const todayHistory = todayLogs.map((l) => {
     const q = quizMap[l.quizId];
@@ -551,6 +680,23 @@ function handleQuizGetDaily(userId) {
   };
 }
 
+// 서버가 오늘 해당 선생님에게 출제할 문제를 결정적으로 선택 (조회·제출 양쪽에서 동일하게 사용)
+function pickCurrentQuiz(userId, dateKey, allQuizzes, userLogs, todayLogs) {
+  if (todayLogs.length >= DAILY_QUIZ_LIMIT) return null;
+  const activeQuizzes = allQuizzes.filter((q) => toBool(q.isActive));
+  if (activeQuizzes.length === 0) return null;
+
+  const answeredTodayIds = new Set(todayLogs.map((l) => l.quizId));
+  const answeredEverIds = new Set(userLogs.map((l) => l.quizId));
+  const unseen = activeQuizzes.filter((q) => !answeredEverIds.has(q.quizId));
+  const notToday = activeQuizzes.filter((q) => !answeredTodayIds.has(q.quizId));
+  const pool = unseen.length > 0 ? unseen : notToday;
+  if (pool.length === 0) return null;
+
+  const seed = hashNumber(userId + ':' + dateKey + ':' + todayLogs.length);
+  return pool[seed % pool.length];
+}
+
 function handleQuizSubmit(userId, payload) {
   const quizId = String(payload.quizId || '');
   const selectedIndex = Number(payload.selectedIndex);
@@ -569,8 +715,16 @@ function handleQuizSubmit(userId, payload) {
     throw new Error('오늘 이미 제출한 문제입니다.');
   }
 
-  const quiz = readObjects(SHEET_NAMES.QUIZZES).find((q) => q.quizId === quizId && toBool(q.isActive));
-  if (!quiz) throw new Error('문제를 찾을 수 없거나 비활성화되었습니다.');
+  const allQuizzes = readObjects(SHEET_NAMES.QUIZZES);
+  const expected = pickCurrentQuiz(userId, dateKey, allQuizzes, userLogs, todayLogs);
+  if (!expected || expected.quizId !== quizId) {
+    throw new Error('문제 목록이 변경되었습니다. 화면을 새로고침한 뒤 다시 풀어 주세요.');
+  }
+  const quiz = expected;
+  const options = parseJsonArray(quiz.optionsJson);
+  if (selectedIndex < 0 || selectedIndex >= options.length || Math.floor(selectedIndex) !== selectedIndex) {
+    throw new Error('올바른 보기를 선택해 주세요.');
+  }
 
   const correctIndex = Number(quiz.correctIndex);
   const isCorrect = selectedIndex === correctIndex;
@@ -614,11 +768,7 @@ function handleEventList(userId) {
   const nowMs = Date.now();
 
   return events
-    .filter((ev) => {
-      if (ev.startsAt && new Date(ev.startsAt).getTime() > nowMs) return false;
-      if (ev.endsAt && new Date(ev.endsAt).getTime() < nowMs) return false;
-      return true;
-    })
+    .filter((ev) => isEventInPeriod(ev, nowMs))
     .map((ev) => {
       const evLogs = logs.filter((l) => l.eventId === ev.eventId);
       const myLog = evLogs.find((l) => l.userId === userId);
@@ -641,10 +791,19 @@ function handleEventList(userId) {
     });
 }
 
+function isEventInPeriod(ev, nowMs) {
+  const startMs = ev.startsAt ? new Date(ev.startsAt).getTime() : NaN;
+  const endMs = ev.endsAt ? new Date(ev.endsAt).getTime() : NaN;
+  if (!Number.isNaN(startMs) && startMs > nowMs) return false;
+  if (!Number.isNaN(endMs) && endMs < nowMs) return false;
+  return true;
+}
+
 function handleEventParticipate(userId, payload) {
   const eventId = String(payload.eventId || '');
   const ev = readObjects(SHEET_NAMES.EVENTS).find((e) => e.eventId === eventId && toBool(e.isActive));
   if (!ev) throw new Error('진행 중인 이벤트를 찾을 수 없습니다.');
+  if (!isEventInPeriod(ev, Date.now())) throw new Error('이벤트 참여 기간이 아닙니다.');
 
   const logs = readObjects(SHEET_NAMES.EVENT_LOGS).filter((l) => l.eventId === eventId);
   if (logs.some((l) => l.userId === userId)) {
@@ -660,13 +819,25 @@ function handleEventParticipate(userId, payload) {
     const codeInput = String(payload.secretCode || '').trim().toLowerCase();
     const answerCode = String(ev.secretCode || '').trim().toLowerCase();
     if (!codeInput) throw new Error('이벤트 코드를 입력해 주세요.');
+    const failKey = 'evcode:' + eventId + ':' + userId;
+    assertNotLocked(failKey, EVENT_CODE_MAX_FAILURES);
     isCorrect = codeInput === answerCode;
     if (!isCorrect) {
-      throw new Error('이벤트 코드가 일치하지 않습니다. 다시 확인해 주세요.');
+      recordFailure(failKey, '이벤트 코드가 일치하지 않습니다. 다시 확인해 주세요.', EVENT_CODE_MAX_FAILURES);
     }
+    clearFailures(failKey);
   } else {
     const selectedIndex = Number(payload.selectedIndex);
-    if (Number.isNaN(selectedIndex)) throw new Error('보기를 선택해 주세요.');
+    const optionCount = parseJsonArray(ev.optionsJson).length;
+    if (
+      payload.selectedIndex === undefined ||
+      payload.selectedIndex === null ||
+      Number.isNaN(selectedIndex) ||
+      selectedIndex < 0 ||
+      selectedIndex >= optionCount
+    ) {
+      throw new Error('보기를 선택해 주세요.');
+    }
     isCorrect = selectedIndex === Number(ev.correctIndex);
   }
 
@@ -776,10 +947,7 @@ function handlePayByProductQr(userId, payload) {
   const orderId = makeId('ord');
   const now = nowIso();
 
-  updateObjectById(SHEET_NAMES.PRODUCTS, 'productId', productId, {
-    stock: stock - quantity,
-  });
-
+  // 코인 차감을 먼저 수행한 뒤 재고 차감 (실패 시 코인 롤백)
   const newBalance = adjustUserCoins(
     userId,
     -totalCoins,
@@ -787,6 +955,16 @@ function handlePayByProductQr(userId, payload) {
     orderId,
     product.name + ' ' + quantity + '개 구매 (상품 QR)'
   );
+
+  try {
+    const updated = updateObjectById(SHEET_NAMES.PRODUCTS, 'productId', productId, {
+      stock: stock - quantity,
+    });
+    if (!updated) throw new Error('상품 재고 업데이트에 실패했습니다.');
+  } catch (err) {
+    adjustUserCoins(userId, totalCoins, 'ADMIN_ADJUST', orderId, '결제 오류 자동 환불: ' + product.name);
+    throw err;
+  }
 
   const order = {
     orderId,
@@ -825,10 +1003,22 @@ function handlePayByPosQr(payload) {
     productMap[p.productId] = p;
   });
 
-  let totalCoins = 0;
-  const resolvedItems = items.map((item) => {
+  // 동일 상품이 여러 줄로 들어와도 수량을 합산해 재고 초과 판매를 방지
+  const qtyByProduct = {};
+  items.forEach((item) => {
+    const pid = String(item.productId || '').trim();
+    if (!pid) return;
     const qty = Math.max(1, Math.floor(Number(item.quantity || 1)));
-    const prod = productMap[item.productId];
+    qtyByProduct[pid] = (qtyByProduct[pid] || 0) + qty;
+  });
+
+  const mergedProductIds = Object.keys(qtyByProduct);
+  if (mergedProductIds.length === 0) throw new Error('결제할 공예품을 1개 이상 선택해 주세요.');
+
+  let totalCoins = 0;
+  const resolvedItems = mergedProductIds.map((pid) => {
+    const qty = qtyByProduct[pid];
+    const prod = productMap[pid];
     if (!prod || !toBool(prod.isActive)) {
       throw new Error('선택한 상품 중 판매 중지된 상품이 있습니다.');
     }
@@ -980,6 +1170,9 @@ function handleAdminProductSave(payload) {
   };
 
   if (!record.name) throw new Error('공예품 이름을 입력해 주세요.');
+  if (record.imageUrl.length > MAX_IMAGE_URL_LENGTH) {
+    throw new Error('이미지 용량이 너무 큽니다. 더 작은 이미지를 선택해 주세요.');
+  }
 
   if (isNew) {
     appendObject(SHEET_NAMES.PRODUCTS, record);
@@ -1085,7 +1278,8 @@ function handleAdminEventSave(payload) {
     type,
     question: String(payload.question || '').trim(),
     optionsJson: JSON.stringify(options),
-    correctIndex: Number(payload.correctIndex || 0),
+    correctIndex:
+      type === 'QUIZ' ? Math.min(options.length - 1, Math.max(0, Number(payload.correctIndex || 0))) : 0,
     secretCode: String(payload.secretCode || '').trim(),
     rewardCoins: Math.max(1, Math.round(Number(payload.rewardCoins || 20))),
     maxParticipants: Math.max(0, Math.round(Number(payload.maxParticipants || 0))),
@@ -1120,11 +1314,12 @@ function handleAdminChangePin(payload) {
   if (!/^\d{4}$/.test(newPin)) throw new Error('새 관리자 PIN은 숫자 4자리여야 합니다.');
 
   const props = PropertiesService.getScriptProperties();
-  const salt = props.getProperty('ADMIN_PIN_SALT') || '';
-  const savedHash = props.getProperty('ADMIN_PIN_HASH') || '';
+  const { salt, savedHash } = getAdminPinRecord();
+  assertNotLocked('admin');
   if (hashPin(currentPin, salt) !== savedHash) {
-    throw new Error('현재 관리자 PIN이 일치하지 않습니다.');
+    recordFailure('admin', '현재 관리자 PIN이 일치하지 않습니다.');
   }
+  clearFailures('admin');
   const newSalt = makeId('adm');
   props.setProperty('ADMIN_PIN_SALT', newSalt);
   props.setProperty('ADMIN_PIN_HASH', hashPin(newPin, newSalt));
@@ -1160,14 +1355,48 @@ function requireAdminSession(token) {
 function createSession(userId, role) {
   const token = 'SES_' + makeId('') + '_' + Math.floor(100000 + Math.random() * 900000);
   const now = new Date();
+  const ttl = role === 'admin' ? ADMIN_SESSION_TTL_MS : SESSION_TTL_MS;
   appendObject(SHEET_NAMES.SESSIONS, {
     token,
     userId,
     role,
-    expiresAt: new Date(now.getTime() + SESSION_TTL_MS).toISOString(),
+    expiresAt: new Date(now.getTime() + ttl).toISOString(),
     createdAt: now.toISOString(),
   });
   return token;
+}
+
+// ============================================================================
+// 브루트포스(PIN/코드 대입) 방어 헬퍼 (CacheService)
+// ============================================================================
+
+function assertNotLocked(key, maxFailures) {
+  const limit = maxFailures || LOGIN_MAX_FAILURES;
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get('fail:' + key) || 0);
+  if (count >= limit) {
+    throw new Error('입력 오류가 반복되어 10분간 잠시 제한되었습니다. 잠시 후 다시 시도해 주세요.');
+  }
+}
+
+function recordFailure(key, baseMessage, maxFailures) {
+  const limit = maxFailures || LOGIN_MAX_FAILURES;
+  const cache = CacheService.getScriptCache();
+  const next = Number(cache.get('fail:' + key) || 0) + 1;
+  cache.put('fail:' + key, String(next), LOGIN_LOCK_SECONDS);
+  const remain = Math.max(0, limit - next);
+  if (remain === 0) {
+    throw new Error(baseMessage + ' (시도 횟수 초과로 10분간 제한됩니다)');
+  }
+  throw new Error(baseMessage + ' (남은 시도 ' + remain + '회)');
+}
+
+function clearFailures(key) {
+  try {
+    CacheService.getScriptCache().remove('fail:' + key);
+  } catch (e) {
+    // ignore cache clear errors
+  }
 }
 
 function validatePayToken(payToken) {
@@ -1285,26 +1514,72 @@ function getSheet(name) {
   return sheet;
 }
 
+function getSpreadsheetTz() {
+  if (!SPREADSHEET_TZ) {
+    SPREADSHEET_TZ = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || 'Asia/Seoul';
+  }
+  return SPREADSHEET_TZ;
+}
+
+function applyTextFormats(sheet, sheetName) {
+  const headers = HEADERS[sheetName];
+  if (!headers) return;
+  const maxRows = Math.max(sheet.getMaxRows(), 2);
+  headers.forEach((h, idx) => {
+    if (NUMERIC_OR_BOOL_COLUMNS[h]) return;
+    sheet.getRange(2, idx + 1, maxRows - 1, 1).setNumberFormat('@');
+  });
+}
+
+function normalizeCell(header, value) {
+  if (NUMERIC_OR_BOOL_COLUMNS[header]) return value;
+  if (value === null || value === undefined || value === '') return '';
+  if (value instanceof Date) {
+    if (header === 'dateKey') {
+      return Utilities.formatDate(value, getSpreadsheetTz(), 'yyyy-MM-dd');
+    }
+    return value.toISOString();
+  }
+  return String(value);
+}
+
 function readObjects(sheetName) {
+  if (REQUEST_CACHE[sheetName]) {
+    return REQUEST_CACHE[sheetName];
+  }
   const sheet = getSheet(sheetName);
   const lastRow = sheet.getLastRow();
-  if (lastRow <= 1) return [];
+  if (lastRow <= 1) {
+    REQUEST_CACHE[sheetName] = [];
+    return REQUEST_CACHE[sheetName];
+  }
   const headers = HEADERS[sheetName];
   const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
-  return values.map((row) => {
+  const result = values.map((row) => {
     const obj = {};
     headers.forEach((h, idx) => {
-      obj[h] = row[idx];
+      obj[h] = normalizeCell(h, row[idx]);
     });
     return obj;
   });
+  REQUEST_CACHE[sheetName] = result;
+  return result;
 }
 
 function appendObject(sheetName, obj) {
   const sheet = getSheet(sheetName);
   const headers = HEADERS[sheetName];
-  const row = headers.map((h) => (obj[h] !== undefined ? obj[h] : ''));
-  sheet.appendRow(row);
+  const nextRow = sheet.getLastRow() + 1;
+  const row = headers.map((h) => {
+    const val = obj[h] !== undefined ? obj[h] : '';
+    if (NUMERIC_OR_BOOL_COLUMNS[h]) return val;
+    return val === null || val === undefined ? '' : String(val);
+  });
+  const range = sheet.getRange(nextRow, 1, 1, headers.length);
+  const formats = headers.map((h) => (NUMERIC_OR_BOOL_COLUMNS[h] ? 'General' : '@'));
+  range.setNumberFormats([formats]);
+  range.setValues([row]);
+  delete REQUEST_CACHE[sheetName];
 }
 
 function updateObjectById(sheetName, idKey, idVal, patch) {
@@ -1317,8 +1592,13 @@ function updateObjectById(sheetName, idKey, idVal, patch) {
   const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
   for (let r = 0; r < values.length; r += 1) {
     if (String(values[r][idIdx]) === String(idVal)) {
-      const updated = headers.map((h, c) => (patch[h] !== undefined ? patch[h] : values[r][c]));
+      const updated = headers.map((h, c) => {
+        const val = patch[h] !== undefined ? patch[h] : values[r][c];
+        if (NUMERIC_OR_BOOL_COLUMNS[h]) return val;
+        return normalizeCell(h, val);
+      });
       sheet.getRange(r + 2, 1, 1, headers.length).setValues([updated]);
+      delete REQUEST_CACHE[sheetName];
       return true;
     }
   }
@@ -1336,10 +1616,32 @@ function deleteObjectById(sheetName, idKey, idVal) {
   for (let r = values.length - 1; r >= 0; r -= 1) {
     if (String(values[r][idIdx]) === String(idVal)) {
       sheet.deleteRow(r + 2);
+      delete REQUEST_CACHE[sheetName];
       return true;
     }
   }
   return false;
+}
+
+function deleteRowsWhere(sheetName, predicate) {
+  const sheet = getSheet(sheetName);
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return 0;
+  const headers = HEADERS[sheetName];
+  const values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  let removed = 0;
+  for (let r = values.length - 1; r >= 0; r -= 1) {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = normalizeCell(h, values[r][idx]);
+    });
+    if (predicate(obj)) {
+      sheet.deleteRow(r + 2);
+      removed += 1;
+    }
+  }
+  if (removed > 0) delete REQUEST_CACHE[sheetName];
+  return removed;
 }
 
 // ============================================================================

@@ -3,10 +3,27 @@ import type { ConnectionConfig } from '../types';
 const CONFIG_STORAGE_KEY = 'maeum_craft_connection_v1';
 const SESSION_TOKEN_KEY = 'maeum_craft_session_token_v1';
 
-const ENV_GAS_URL = (import.meta.env.VITE_GAS_API_URL || '').trim();
+const DEFAULT_GAS_URL =
+  'https://script.google.com/macros/s/AKfycbwcNjCiublDi_MtV67PRGtrt64uttwRAnq4MYDY191Pxh1-_4z4P0SX2OR1SW83BHSY/exec';
+const ENV_GAS_URL = (import.meta.env.VITE_GAS_API_URL || DEFAULT_GAS_URL).trim();
 const ENV_SECRET = (import.meta.env.VITE_APP_SECRET || '').trim();
 
+export function isConnectionSettingsAllowed(): boolean {
+  if (typeof window === 'undefined') return false;
+  // 기본 UI에서는 연동 설정을 숨기고, URL에 ?settings=1 을 직접 붙였을 때만 개발/관리용으로 허용
+  return new URLSearchParams(window.location.search).get('settings') === '1';
+}
+
 export function getConnectionConfig(): ConnectionConfig {
+  // 연동 설정이 숨겨진 일반 운영 모드에서는 항상 배포된 기본 GAS URL을 사용 (이전 URL 캐시 방지)
+  if (ENV_GAS_URL && !isConnectionSettingsAllowed()) {
+    return {
+      mode: 'gas',
+      gasUrl: ENV_GAS_URL,
+      appSecret: ENV_SECRET,
+    };
+  }
+
   try {
     const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
     if (raw) {

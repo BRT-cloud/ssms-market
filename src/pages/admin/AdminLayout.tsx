@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { getConnectionConfig } from '../../api/config';
+import { getConnectionConfig, isConnectionSettingsAllowed } from '../../api/config';
 
 export type AdminTabId = 'dashboard' | 'pos' | 'products' | 'quizzes' | 'events' | 'users';
 
@@ -30,6 +30,7 @@ export function AdminLayout({
   children,
 }: AdminLayoutProps) {
   const mode = getConnectionConfig().mode;
+  const showSettings = isConnectionSettingsAllowed();
 
   const tabs: Array<{ id: AdminTabId; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
@@ -66,14 +67,16 @@ export function AdminLayout({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EDE6DB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2C2420] hover:bg-[#FAF7F2]"
-            >
-              <Cloud className="h-3.5 w-3.5 text-[#2F6F5E]" />
-              연동 설정
-            </button>
+            {showSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#EDE6DB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2C2420] hover:bg-[#FAF7F2]"
+              >
+                <Cloud className="h-3.5 w-3.5 text-[#2F6F5E]" />
+                연동 설정
+              </button>
+            )}
             <button
               type="button"
               onClick={onLogout}

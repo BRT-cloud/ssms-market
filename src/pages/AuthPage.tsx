@@ -1,7 +1,7 @@
 import { Cloud, Coins, Heart, KeyRound, Loader2, Shield, Sparkles, UserCheck, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api';
-import { getConnectionConfig } from '../api/config';
+import { getConnectionConfig, isConnectionSettingsAllowed } from '../api/config';
 import { InstallAppButton } from '../components/InstallAppBanner';
 import type { User } from '../types';
 
@@ -12,6 +12,7 @@ interface AuthPageProps {
 
 export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
   const config = getConnectionConfig();
+  const showSettings = isConnectionSettingsAllowed();
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [department, setDepartment] = useState('');
@@ -28,6 +29,10 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
     setError('');
     if (!name.trim()) {
       setError('선생님 성함을 입력해 주세요.');
+      return;
+    }
+    if (tab === 'register' && !department.trim()) {
+      setError('담당/소속(예: 3학년 2반, 보건실)을 입력해 주세요.');
       return;
     }
     if (!/^\d{4}$/.test(pin)) {
@@ -87,32 +92,33 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAF7F2] px-4 py-8">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-[#FAF7F2] px-4 py-8">
       <div className="w-full max-w-md space-y-5">
-        <div className="flex items-center justify-between">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${
-              config.mode === 'gas'
-                ? 'bg-[#E6F4EF] text-[#2F6F5E]'
-                : 'bg-[#FFF3DC] text-[#9A6300]'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                config.mode === 'gas' ? 'bg-[#2F6F5E]' : 'bg-[#E8A838]'
-              }`}
-            />
-            {config.mode === 'gas' ? 'Google Sheets 연동됨' : '데모 모드 (즉시 체험 가능)'}
-          </span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#EDE6DB] bg-white px-3 py-1 text-xs font-semibold text-[#786B62] shadow-2xs hover:bg-[#FAF7F2]"
-          >
-            <Cloud className="h-3.5 w-3.5 text-[#2F6F5E]" />
-            연동 설정
-          </button>
-        </div>
+        {(config.mode === 'demo' || showSettings) && (
+          <div className="flex items-center justify-between">
+            {config.mode === 'demo' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF3DC] px-3 py-1 text-xs font-bold text-[#9A6300]">
+                <span className="h-2 w-2 rounded-full bg-[#E8A838]" />
+                데모 모드 (즉시 체험 가능)
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EF] px-3 py-1 text-xs font-bold text-[#2F6F5E]">
+                <span className="h-2 w-2 rounded-full bg-[#2F6F5E]" />
+                Google Sheets 연동됨
+              </span>
+            )}
+            {showSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#EDE6DB] bg-white px-3 py-1 text-xs font-semibold text-[#786B62] shadow-2xs hover:bg-[#FAF7F2]"
+              >
+                <Cloud className="h-3.5 w-3.5 text-[#2F6F5E]" />
+                연동 설정
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="overflow-hidden rounded-3xl border border-[#EDE6DB] bg-white shadow-sm">
           <div className="bg-gradient-to-br from-[#D96B4F] to-[#C85A3F] px-6 py-7 text-center text-white">
@@ -175,20 +181,21 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
                 />
               </div>
 
-              {tab === 'register' && (
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-[#2C2420]">
-                    담당/소속 <span className="font-normal text-[#786B62]">(선택)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                    placeholder="예: 3학년 2반, 보건실, 행정실"
-                    className="w-full rounded-xl border border-[#EDE6DB] bg-[#FAF7F2]/50 px-4 py-3 text-sm text-[#2C2420] outline-none focus:border-[#D96B4F] focus:bg-white"
-                  />
-                </div>
-              )}
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#2C2420]">
+                  담당/소속{' '}
+                  <span className="font-normal text-[#786B62]">
+                    {tab === 'register' ? '(필수 · 동명이인 구분)' : '(동명이인일 때 입력)'}
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="예: 3학년 2반, 보건실, 행정실"
+                  className="w-full rounded-xl border border-[#EDE6DB] bg-[#FAF7F2]/50 px-4 py-3 text-sm text-[#2C2420] outline-none focus:border-[#D96B4F] focus:bg-white"
+                />
+              </div>
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#2C2420]">
@@ -237,8 +244,8 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
                       <Coins className="h-3.5 w-3.5 text-[#E8A838]" />
                       데모 체험 계정 (50코인 보유)
                     </p>
-                    <p className="mt-0.5 text-[11px] text-[#786B62]">
-                      이름: <b>김민수</b> / PIN: <b>1234</b> (관리자 PIN: <b>0000</b>)
+                    <p className="mt-0.5 text-xs text-[#786B62]">
+                      이름: <b>김민수</b> / PIN: <b>1234</b> (관리자 PIN: <b>0301</b>)
                     </p>
                   </div>
                   <button
@@ -282,7 +289,7 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
               </div>
               <div>
                 <h3 className="text-base font-bold text-[#2C2420]">담당 교사 로그인</h3>
-                <p className="text-[11px] text-[#786B62]">초기 관리자 PIN은 0000 입니다</p>
+                <p className="text-xs text-[#786B62]">관리자 전용 PIN 4자리를 입력하세요</p>
               </div>
             </div>
             <form onSubmit={handleAdminSubmit} className="space-y-3">

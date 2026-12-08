@@ -115,7 +115,7 @@ function createInitialDb(): MockDb {
   };
 
   return {
-    adminPin: '0000',
+    adminPin: '0301',
     users: [demoUser, demoUser2],
     sessions: [],
     payTokens: [],
@@ -304,14 +304,20 @@ export async function callMockAction<T>(
       if (!name) throw new Error('선생님 성함을 입력해 주세요.');
       if (!/^\d{4}$/.test(pin)) throw new Error('PIN 번호는 숫자 4자리로 입력해 주세요.');
 
-      const existing = db.users.find((u) => u.name === name);
+      const sameNameUsers = db.users.filter((u) => u.name.trim() === name);
       if (mode === 'register') {
-        if (existing) throw new Error('이미 등록된 성함입니다. 로그인 탭에서 PIN 번호로 접속해 주세요.');
+        if (!department) {
+          throw new Error('담당/소속(예: 3학년 2반, 보건실)을 입력해 주세요. (동명이인 구분에 사용됩니다)');
+        }
+        const duplicate = sameNameUsers.find((u) => (u.department || '').trim() === department);
+        if (duplicate) {
+          throw new Error('이미 등록된 성함과 소속입니다. 로그인 탭에서 PIN 번호로 접속해 주세요.');
+        }
         const now = new Date().toISOString();
         const newUser: StoredUser = {
           userId: makeId('usr'),
           name,
-          department: department || '선생님',
+          department,
           pin,
           coins: 0,
           role: 'teacher',
@@ -331,7 +337,20 @@ export async function callMockAction<T>(
         return { token, user: sanitizeUser(newUser) } as T;
       }
 
-      if (!existing) throw new Error('등록되지 않은 성함입니다. [간편 가입] 탭에서 먼저 등록해 주세요.');
+      if (sameNameUsers.length === 0) {
+        throw new Error('등록되지 않은 성함입니다. [처음 오셨나요?] 탭에서 먼저 등록해 주세요.');
+      }
+      let existing: StoredUser | undefined;
+      if (department) {
+        existing = sameNameUsers.find((u) => (u.department || '').trim() === department);
+        if (!existing) {
+          throw new Error('입력하신 성함과 소속이 일치하는 계정을 찾을 수 없습니다.');
+        }
+      } else if (sameNameUsers.length > 1) {
+        throw new Error('동명이인 선생님이 계십니다. 담당/소속을 함께 입력해 로그인해 주세요.');
+      } else {
+        existing = sameNameUsers[0];
+      }
       if (existing.pin !== pin) throw new Error('PIN 번호가 일치하지 않습니다.');
       existing.lastLoginAt = new Date().toISOString();
       const token = makeId('SES');
@@ -632,10 +651,20 @@ export async function callMockAction<T>(
       const user = db.users.find((u) => u.userId === tokenRow.userId);
       if (!user) throw new Error('선생님 계정을 찾을 수 없습니다.');
 
-      let totalCoins = 0;
-      const resolved = items.map((it) => {
+      const qtyByProduct: Record<string, number> = {};
+      items.forEach((it) => {
+        const pid = String(it.productId || '').trim();
+        if (!pid) return;
         const qty = Math.max(1, Math.floor(Number(it.quantity || 1)));
-        const prod = db.products.find((p) => p.productId === it.productId);
+        qtyByProduct[pid] = (qtyByProduct[pid] || 0) + qty;
+      });
+      const mergedIds = Object.keys(qtyByProduct);
+      if (mergedIds.length === 0) throw new Error('결제할 공예품을 1개 이상 선택해 주세요.');
+
+      let totalCoins = 0;
+      const resolved = mergedIds.map((pid) => {
+        const qty = qtyByProduct[pid];
+        const prod = db.products.find((p) => p.productId === pid);
         if (!prod || !prod.isActive) throw new Error('판매 중지된 공예품이 포함되어 있습니다.');
         if (prod.stock < qty) throw new Error(`${prod.name}의 재고가 부족합니다. (남은 수량: ${prod.stock}개)`);
         const lineCoins = prod.priceCoins * qty;

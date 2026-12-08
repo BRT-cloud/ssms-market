@@ -28,8 +28,12 @@ export function AdminProductsPage() {
   const [error, setError] = useState('');
 
   const load = async () => {
-    const list = await api.listProducts();
-    setProducts(list);
+    try {
+      const list = await api.listProducts();
+      setProducts(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '공예품 목록을 불러오지 못했습니다.');
+    }
   };
 
   useEffect(() => {
@@ -65,12 +69,22 @@ export function AdminProductsPage() {
 
   const handleDelete = async (productId: string, name: string) => {
     if (!window.confirm(`'${name}' 공예품을 삭제할까요?`)) return;
-    await api.deleteProduct(productId);
-    await load();
+    setError('');
+    try {
+      await api.deleteProduct(productId);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '삭제에 실패했습니다.');
+    }
   };
 
   return (
     <div className="space-y-4">
+      {error && !editing && (
+        <div className="rounded-2xl bg-[#FDECE8] px-4 py-3 text-xs font-semibold text-[#A93D23]">
+          {error}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-[#2C2420]">공예품 & QR 가격표 관리</h1>

@@ -6,6 +6,19 @@ interface GasApiResponse<T> {
   error?: string;
 }
 
+export class ApiError extends Error {
+  isAuthError: boolean;
+  constructor(message: string, isAuthError = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.isAuthError = isAuthError;
+  }
+}
+
+function isAuthErrorMessage(msg: string): boolean {
+  return /로그인이 필요|세션이 만료|사용자 정보를 찾을 수 없|권한이 필요|선생님 계정으로 로그인/.test(msg);
+}
+
 export async function callGasAction<T>(
   action: string,
   payload: Record<string, unknown> = {},
@@ -54,7 +67,8 @@ export async function callGasAction<T>(
     }
 
     if (!parsed.ok) {
-      throw new Error(parsed.error || '요청 처리 중 오류가 발생했습니다.');
+      const msg = parsed.error || '요청 처리 중 오류가 발생했습니다.';
+      throw new ApiError(msg, isAuthErrorMessage(msg));
     }
 
     return parsed.data as T;

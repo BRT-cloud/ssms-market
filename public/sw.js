@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maeum-craft-v1';
+const CACHE_NAME = 'maeum-craft-v2';
 const APP_SHELL = ['/', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {

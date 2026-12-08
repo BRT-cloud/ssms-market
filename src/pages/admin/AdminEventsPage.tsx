@@ -24,8 +24,12 @@ export function AdminEventsPage() {
   const [error, setError] = useState('');
 
   const load = async () => {
-    const list = await api.listAdminEvents();
-    setEvents(list);
+    try {
+      const list = await api.listAdminEvents();
+      setEvents(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '이벤트 목록을 불러오지 못했습니다.');
+    }
   };
 
   useEffect(() => {
@@ -50,12 +54,22 @@ export function AdminEventsPage() {
 
   const handleDelete = async (eventId: string) => {
     if (!window.confirm('이 이벤트를 삭제할까요?')) return;
-    await api.deleteEvent(eventId);
-    await load();
+    setError('');
+    try {
+      await api.deleteEvent(eventId);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '이벤트 삭제에 실패했습니다.');
+    }
   };
 
   return (
     <div className="space-y-4">
+      {error && !editing && (
+        <div className="rounded-2xl bg-[#FDECE8] px-4 py-3 text-xs font-semibold text-[#A93D23]">
+          {error}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-[#2C2420]">깜짝 이벤트 관리</h1>

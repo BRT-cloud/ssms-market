@@ -7,6 +7,7 @@ import { formatCoins, formatDateTime } from '../../utils/format';
 export function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [pageError, setPageError] = useState('');
   const [adjustTarget, setAdjustTarget] = useState<AdminUserRow | null>(null);
   const [delta, setDelta] = useState(20);
   const [memo, setMemo] = useState('참여 보너스 지급');
@@ -16,9 +17,14 @@ export function AdminUsersPage() {
   const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = async () => {
-    const [u, o] = await Promise.all([api.listAdminUsers(), api.listAdminOrders()]);
-    setUsers(u);
-    setOrders(o);
+    setPageError('');
+    try {
+      const [u, o] = await Promise.all([api.listAdminUsers(), api.listAdminOrders()]);
+      setUsers(u);
+      setOrders(o);
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : '목록을 불러오지 못했습니다.');
+    }
   };
 
   useEffect(() => {
@@ -28,9 +34,14 @@ export function AdminUsersPage() {
   const handleAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustTarget || delta === 0) return;
-    await api.adjustUserCoins(adjustTarget.userId, delta, memo);
-    setAdjustTarget(null);
-    await load();
+    setPageError('');
+    try {
+      await api.adjustUserCoins(adjustTarget.userId, delta, memo);
+      setAdjustTarget(null);
+      await load();
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : '코인 조정에 실패했습니다.');
+    }
   };
 
   const handleChangeAdminPin = async (e: React.FormEvent) => {
@@ -51,6 +62,11 @@ export function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
+      {pageError && (
+        <div className="rounded-2xl bg-[#FDECE8] px-4 py-3 text-xs font-semibold text-[#A93D23]">
+          {pageError}
+        </div>
+      )}
       <div>
         <h1 className="text-xl font-extrabold text-[#2C2420]">선생님 명단 & 전체 주문 내역</h1>
         <p className="text-xs text-[#786B62]">
