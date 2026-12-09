@@ -1,6 +1,7 @@
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  BookOpen,
   Cloud,
   Coins,
   KeyRound,
@@ -108,6 +109,13 @@ export function ProfileTab({ user, onLogout, onOpenSettings }: ProfileTabProps) 
             </button>
           )}
           <InstallAppButton variant="pill" />
+          <a
+            href="/guide.html"
+            className="inline-flex items-center gap-1 rounded-xl border border-[#EDE6DB] px-3 py-2 text-xs font-semibold text-[#2F6F5E] hover:bg-[#E6F4EF]/40"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            사용 안내
+          </a>
           <button
             type="button"
             onClick={onLogout}

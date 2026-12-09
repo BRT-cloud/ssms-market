@@ -1,4 +1,4 @@
-import { Cloud, Coins, Heart, KeyRound, Loader2, Shield, Sparkles, UserCheck, UserPlus } from 'lucide-react';
+import { BookOpen, Cloud, Coins, Heart, KeyRound, Loader2, Shield, Sparkles, UserCheck, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api';
 import { getConnectionConfig, isConnectionSettingsAllowed } from '../api/config';
@@ -263,6 +263,14 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
         </div>
 
         <InstallAppButton variant="card" />
+
+        <a
+          href="/guide.html"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#EDE6DB] bg-white px-4 py-3 text-xs font-bold text-[#2F6F5E] shadow-2xs transition hover:border-[#2F6F5E]/40 hover:bg-[#E6F4EF]/40"
+        >
+          <BookOpen className="h-4 w-4 text-[#2F6F5E]" />
+          <span>처음 쓰시나요? 사용 방법 카드뉴스 보기</span>
+        </a>
 
         <div className="text-center">
           <button
