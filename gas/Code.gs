@@ -688,7 +688,7 @@ function handleQuizGetDaily(userId) {
   });
 
   const userLogs = readObjects(SHEET_NAMES.QUIZ_LOGS).filter((l) => l.userId === userId);
-  const todayLogs = userLogs.filter((l) => String(l.dateKey) === dateKey);
+  const todayLogs = userLogs.filter((l) => isLogFromKstDate(l, dateKey));
 
   const picked = pickCurrentQuiz(userId, dateKey, allQuizzes, userLogs, todayLogs);
   const currentQuiz = picked ? toPublicQuiz(picked) : null;
@@ -746,7 +746,7 @@ function handleQuizSubmit(userId, payload) {
 
   const dateKey = getKstDateKey();
   const userLogs = readObjects(SHEET_NAMES.QUIZ_LOGS).filter((l) => l.userId === userId);
-  const todayLogs = userLogs.filter((l) => String(l.dateKey) === dateKey);
+  const todayLogs = userLogs.filter((l) => isLogFromKstDate(l, dateKey));
 
   if (todayLogs.length >= DAILY_QUIZ_LIMIT) {
     throw new Error('오늘의 3문제를 이미 모두 풀었습니다. 내일 다시 도전해 주세요!');
@@ -1143,7 +1143,7 @@ function handleAdminDashboard() {
   const products = readObjects(SHEET_NAMES.PRODUCTS);
   const dateKey = getKstDateKey();
 
-  const todayLogs = quizLogs.filter((l) => String(l.dateKey) === dateKey);
+  const todayLogs = quizLogs.filter((l) => isLogFromKstDate(l, dateKey));
   const todayCorrect = todayLogs.filter((l) => toBool(l.isCorrect)).length;
   const totalCirculatingCoins = users.reduce((s, u) => s + Number(u.coins || 0), 0);
   const totalSpentCoins = orders.reduce((s, o) => s + Number(o.totalCoins || 0), 0);
@@ -1571,12 +1571,32 @@ function applyTextFormats(sheet, sheetName) {
   });
 }
 
+function extractKstDateKey(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, 'Asia/Seoul', 'yyyy-MM-dd');
+  }
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, 'Asia/Seoul', 'yyyy-MM-dd');
+  }
+  return '';
+}
+
+function isLogFromKstDate(log, dateKey) {
+  if (extractKstDateKey(log.dateKey) === dateKey) return true;
+  if (log.answeredAt && extractKstDateKey(log.answeredAt) === dateKey) return true;
+  return false;
+}
+
 function normalizeCell(header, value) {
   if (NUMERIC_OR_BOOL_COLUMNS[header]) return value;
   if (value === null || value === undefined || value === '') return '';
   if (value instanceof Date) {
     if (header === 'dateKey') {
-      return Utilities.formatDate(value, getSpreadsheetTz(), 'yyyy-MM-dd');
+      return Utilities.formatDate(value, 'Asia/Seoul', 'yyyy-MM-dd');
     }
     return value.toISOString();
   }

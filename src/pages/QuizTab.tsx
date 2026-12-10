@@ -13,8 +13,10 @@ import { useState } from 'react';
 import { api } from '../api';
 import type { DailyQuizState, PublicEvent, QuizSubmitResult } from '../types';
 import { formatCoins } from '../utils/format';
+import { applyLocalDailyQuizGuard, recordLocalQuizSolved } from '../utils/quizGuard';
 
 interface QuizTabProps {
+  userId: string;
   initialSubTab?: 'quiz' | 'event';
   dailyQuiz: DailyQuizState | null;
   events: PublicEvent[];
@@ -24,6 +26,7 @@ interface QuizTabProps {
 }
 
 export function QuizTab({
+  userId,
   initialSubTab = 'quiz',
   dailyQuiz,
   events,
@@ -45,12 +48,19 @@ export function QuizTab({
 
   const handleSubmitQuiz = async () => {
     if (!dailyQuiz?.currentQuiz || selectedIdx === null) return;
+    if (answered >= limit) {
+      setError('오늘의 3문제를 이미 모두 풀었습니다. 내일 다시 도전해 주세요!');
+      return;
+    }
     setError('');
     setSubmitting(true);
     try {
-      const res = await api.submitQuiz(dailyQuiz.currentQuiz.quizId, selectedIdx);
-      setFeedback(res);
-      onCoinsChanged(res.newBalance);
+      const submittedQuizId = dailyQuiz.currentQuiz.quizId;
+      const res = await api.submitQuiz(submittedQuizId, selectedIdx);
+      recordLocalQuizSolved(userId, res.daily.dateKey || dailyQuiz.dateKey, submittedQuizId);
+      const guardedDaily = applyLocalDailyQuizGuard(userId, res.daily);
+      setFeedback({ ...res, daily: guardedDaily });
+      onDailyUpdated(guardedDaily, res.newBalance);
     } catch (err) {
       setError(err instanceof Error ? err.message : '답안 제출에 실패했습니다.');
     } finally {
@@ -100,9 +110,9 @@ export function QuizTab({
     }
   };
 
-  const currentQuiz = dailyQuiz?.currentQuiz;
   const answered = dailyQuiz?.answeredCount ?? 0;
   const limit = dailyQuiz?.dailyLimit ?? 3;
+  const currentQuiz = answered < limit ? dailyQuiz?.currentQuiz : null;
 
   return (
     <div className="space-y-4">

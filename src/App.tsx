@@ -12,6 +12,7 @@ import { QuizTab } from './pages/QuizTab';
 import { TeacherLayout, type TeacherTabId } from './pages/TeacherLayout';
 import type { AdminTabId } from './pages/admin/AdminLayout';
 import type { DailyQuizState, Product, PublicEvent, User } from './types';
+import { applyLocalDailyQuizGuard } from './utils/quizGuard';
 
 // 초기 번들 경량화 (P2): 카메라 스캐너·관리자·인쇄 모달은 필요할 때만 지연 로드
 const QrPayTab = lazy(() => import('./pages/QrPayTab').then((m) => ({ default: m.QrPayTab })));
@@ -74,7 +75,7 @@ export function App() {
       api.listProducts(),
     ]);
     setUser(meRes.user);
-    setDailyQuiz(dailyRes);
+    setDailyQuiz(applyLocalDailyQuizGuard(meRes.user.userId, dailyRes));
     setEvents(eventRes);
     setProducts(prodRes);
   }, []);
@@ -95,7 +96,7 @@ export function App() {
           api.listEvents(),
           api.listProducts(),
         ]);
-        setDailyQuiz(dailyRes);
+        setDailyQuiz(applyLocalDailyQuizGuard(res.user.userId, dailyRes));
         setEvents(eventRes);
         setProducts(prodRes);
       }
@@ -255,11 +256,12 @@ export function App() {
           {teacherTab === 'quiz' && (
             <QuizTab
               key={quizInitialSub}
+              userId={user.userId}
               initialSubTab={quizInitialSub}
               dailyQuiz={dailyQuiz}
               events={events}
               onDailyUpdated={(nextDaily, newCoins) => {
-                setDailyQuiz(nextDaily);
+                setDailyQuiz(applyLocalDailyQuizGuard(user.userId, nextDaily));
                 if (typeof newCoins === 'number') {
                   setUser((prev) => (prev ? { ...prev, coins: newCoins } : prev));
                 }
