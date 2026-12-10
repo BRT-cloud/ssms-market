@@ -6,6 +6,7 @@ interface QrScannerProps {
   onScan: (decodedText: string) => void;
   title?: string;
   helperText?: string;
+  allowManualInput?: boolean;
   manualPlaceholder?: string;
   quickDemoOptions?: Array<{ label: string; value: string }>;
 }
@@ -14,6 +15,7 @@ export function QrScanner({
   onScan,
   title = '카메라 QR 스캔',
   helperText = 'QR 코드를 네모 영역 안에 비춰 주세요.',
+  allowManualInput = false,
   manualPlaceholder = 'QR 코드가 안 찍히면 코드를 직접 입력하세요',
   quickDemoOptions,
 }: QrScannerProps) {
@@ -94,7 +96,9 @@ export function QrScanner({
       runningRef.current = false;
       setCameraActive(false);
       setCameraError(
-        '카메라를 열 수 없습니다. 브라우저 카메라 권한을 허용하거나 아래 코드 입력을 이용해 주세요.'
+        allowManualInput
+          ? '카메라를 열 수 없습니다. 브라우저 카메라 권한을 허용하거나 아래 코드 입력을 이용해 주세요.'
+          : '카메라를 열 수 없습니다. 브라우저 설정에서 카메라 권한을 허용한 뒤 다시 시도해 주세요.'
       );
     }
   };
@@ -161,24 +165,26 @@ export function QrScanner({
 
       <p className="text-center text-xs text-[#786B62]">{helperText}</p>
 
-      <form onSubmit={handleManualSubmit} className="flex gap-2">
-        <div className="relative flex-1">
-          <Keyboard className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#786B62]" />
-          <input
-            type="text"
-            value={manualValue}
-            onChange={(e) => setManualValue(e.target.value)}
-            placeholder={manualPlaceholder}
-            className="w-full rounded-xl border border-[#EDE6DB] bg-white py-2.5 pr-3 pl-9 text-xs text-[#2C2420] outline-none focus:border-[#D96B4F]"
-          />
-        </div>
-        <button
-          type="submit"
-          className="shrink-0 rounded-xl bg-[#2F6F5E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#25594B]"
-        >
-          확인
-        </button>
-      </form>
+      {allowManualInput && (
+        <form onSubmit={handleManualSubmit} className="flex gap-2">
+          <div className="relative flex-1">
+            <Keyboard className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#786B62]" />
+            <input
+              type="text"
+              value={manualValue}
+              onChange={(e) => setManualValue(e.target.value)}
+              placeholder={manualPlaceholder}
+              className="w-full rounded-xl border border-[#EDE6DB] bg-white py-2.5 pr-3 pl-9 text-xs text-[#2C2420] outline-none focus:border-[#D96B4F]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="shrink-0 rounded-xl bg-[#2F6F5E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#25594B]"
+          >
+            확인
+          </button>
+        </form>
+      )}
 
       {quickDemoOptions && quickDemoOptions.length > 0 && (
         <div className="rounded-xl border border-dashed border-[#E8A838]/60 bg-[#FFF9EC] p-3">

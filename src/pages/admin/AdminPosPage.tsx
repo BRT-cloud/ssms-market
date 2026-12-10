@@ -19,9 +19,11 @@ import type { PaymentReceipt, PosTokenLookup, Product } from '../../types';
 import { formatCoins } from '../../utils/format';
 import { getProductImageSrc } from '../../utils/image';
 import { encodePayTokenQr, parseQrPayload } from '../../utils/qr';
+import { isMarketOpenToday, MARKET_OPEN_LABEL } from '../../utils/marketSchedule';
 
 export function AdminPosPage() {
   const isDemo = getConnectionConfig().mode === 'demo';
+  const marketOpen = isMarketOpenToday();
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [scannedTeacher, setScannedTeacher] = useState<PosTokenLookup | null>(null);
@@ -131,6 +133,12 @@ export function AdminPosPage() {
           1) 왼쪽에서 공예품을 담고 → 2) 오른쪽에서 선생님 앱의 [내 결제 QR]을 스캔하여 바로 결제하세요.
         </p>
       </div>
+
+      {!marketOpen && (
+        <div className="rounded-2xl border border-[#E8A838]/50 bg-[#FFF8E6] px-4 py-3 text-xs font-bold text-[#8A5A00]">
+          현장 마켓 결제는 {MARKET_OPEN_LABEL} 당일에만 활성화됩니다. (현재는 사전 점검 화면이며 결제가 제한됩니다.)
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* 왼쪽: 공예품 선택 및 장바구니 */}
@@ -313,7 +321,7 @@ export function AdminPosPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={cartItems.length === 0 || !enoughBalance || charging}
+                    disabled={!marketOpen || cartItems.length === 0 || !enoughBalance || charging}
                     onClick={() => void handleApprovePayment()}
                     className="flex flex-[2] items-center justify-center gap-1.5 rounded-2xl bg-[#2F6F5E] py-3 text-sm font-bold text-white hover:bg-[#235447] disabled:opacity-40"
                   >
@@ -332,6 +340,7 @@ export function AdminPosPage() {
                   onScan={(text) => void handleScanTeacherQr(text)}
                   title="선생님 결제 QR 스캔"
                   helperText="선생님 폰 화면의 [내 결제 QR]을 카메라에 비춰 주세요."
+                  allowManualInput
                   manualPlaceholder="예: CRAFTPAY:PAY:PTK_..."
                 />
                 {lookingUp && (

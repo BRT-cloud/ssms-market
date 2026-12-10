@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Product } from '../types';
 import { formatCoins } from '../utils/format';
 import { getProductImageSrc } from '../utils/image';
+import { isMarketOpenToday, MARKET_OPEN_LABEL } from '../utils/marketSchedule';
 
 interface MarketTabProps {
   products: Product[];
@@ -11,6 +12,7 @@ interface MarketTabProps {
 }
 
 export function MarketTab({ products, userCoins, onGoToQrPay }: MarketTabProps) {
+  const marketOpen = isMarketOpenToday();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('전체');
   const [selected, setSelected] = useState<Product | null>(null);
@@ -41,7 +43,9 @@ export function MarketTab({ products, userCoins, onGoToQrPay }: MarketTabProps) 
         </p>
         <h2 className="mt-1 text-base font-extrabold text-[#2C2420]">우리반 마음공방 전시대</h2>
         <p className="mt-0.5 text-xs text-[#786B62]">
-          마음에 드는 작품은 우리반 교실에서 QR 코드로 바로 구매할 수 있어요!
+          {marketOpen
+            ? '오늘 현장 마켓이 열렸어요! 교실에서 QR 코드를 카메라로 스캔해 구매할 수 있습니다.'
+            : `공예품 구매는 ${MARKET_OPEN_LABEL} 현장 마켓 당일 교실 QR 결제로만 가능합니다. 미리 구경해 보세요!`}
         </p>
       </div>
 
@@ -175,7 +179,7 @@ export function MarketTab({ products, userCoins, onGoToQrPay }: MarketTabProps) 
                 </div>
                 <button
                   type="button"
-                  disabled={selected.stock <= 0}
+                  disabled={selected.stock <= 0 || !marketOpen}
                   onClick={() => {
                     setSelected(null);
                     onGoToQrPay();
@@ -183,7 +187,11 @@ export function MarketTab({ products, userCoins, onGoToQrPay }: MarketTabProps) 
                   className="inline-flex items-center gap-2 rounded-2xl bg-[#D96B4F] px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-[#C0563B] disabled:opacity-40"
                 >
                   <QrCode className="h-4 w-4" />
-                  {selected.stock > 0 ? 'QR로 구매하러 가기' : '품절된 작품입니다'}
+                  {selected.stock <= 0
+                    ? '품절된 작품입니다'
+                    : marketOpen
+                      ? '현장 QR로 구매하기'
+                      : `${MARKET_OPEN_LABEL} 현장 QR 오픈`}
                 </button>
               </div>
             </div>

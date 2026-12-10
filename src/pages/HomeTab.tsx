@@ -3,6 +3,7 @@ import { InstallAppBanner } from '../components/InstallAppBanner';
 import type { DailyQuizState, Product, PublicEvent, User } from '../types';
 import { formatCoins } from '../utils/format';
 import { getProductImageSrc } from '../utils/image';
+import { isMarketOpenToday, MARKET_OPEN_LABEL } from '../utils/marketSchedule';
 import type { TeacherTabId } from './TeacherLayout';
 
 interface HomeTabProps {
@@ -14,6 +15,7 @@ interface HomeTabProps {
 }
 
 export function HomeTab({ user, dailyQuiz, events, products, onNavigate }: HomeTabProps) {
+  const marketOpen = isMarketOpenToday();
   const answered = dailyQuiz?.answeredCount ?? 0;
   const limit = dailyQuiz?.dailyLimit ?? 3;
   const progressPct = Math.min(100, Math.round((answered / limit) * 100));
@@ -49,7 +51,7 @@ export function HomeTab({ user, dailyQuiz, events, products, onNavigate }: HomeT
             className="flex items-center justify-center gap-1.5 rounded-2xl bg-white px-3 py-2.5 text-xs font-bold text-[#2F6F5E] shadow-xs hover:bg-[#FAF7F2]"
           >
             <QrCode className="h-4 w-4" />
-            QR 결제하기
+            {marketOpen ? '현장 QR 결제' : `${MARKET_OPEN_LABEL} QR 오픈`}
           </button>
           <button
             type="button"

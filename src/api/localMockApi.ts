@@ -1,4 +1,5 @@
 import { SEED_EVENTS, SEED_PRODUCTS, SEED_QUIZZES } from '../data/seedData';
+import { isMarketOpenToday, MARKET_OPEN_LABEL } from '../utils/marketSchedule';
 import type {
   AdminDashboardData,
   AdminEvent,
@@ -564,6 +565,9 @@ export async function callMockAction<T>(
       return db.products as T;
 
     case 'pay.createToken': {
+      if (!isMarketOpenToday()) {
+        throw new Error(`공예품 구매는 ${MARKET_OPEN_LABEL} 현장 마켓 당일에만 가능합니다.`);
+      }
       const session = requireSession(db, 'teacher');
       const user = db.users.find((u) => u.userId === session.userId)!;
       const payToken = `PTK_${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
@@ -596,6 +600,9 @@ export async function callMockAction<T>(
     }
 
     case 'pay.byProductQr': {
+      if (!isMarketOpenToday()) {
+        throw new Error(`공예품 구매는 ${MARKET_OPEN_LABEL} 현장 마켓 당일에만 가능합니다.`);
+      }
       const session = requireSession(db, 'teacher');
       const productId = String(payload.productId || '');
       const quantity = Math.max(1, Math.floor(Number(payload.quantity || 1)));
@@ -642,6 +649,9 @@ export async function callMockAction<T>(
     }
 
     case 'pay.byPosQr': {
+      if (!isMarketOpenToday()) {
+        throw new Error(`공예품 구매는 ${MARKET_OPEN_LABEL} 현장 마켓 당일에만 가능합니다.`);
+      }
       requireSession(db, 'admin');
       const payToken = String(payload.payToken || '').trim();
       const items = (payload.items as Array<{ productId: string; quantity: number }>) || [];

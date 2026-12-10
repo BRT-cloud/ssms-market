@@ -54,8 +54,9 @@ const NUMERIC_OR_BOOL_COLUMNS = {
   isCorrect: true,
 };
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const DAILY_QUIZ_LIMIT = 3;
+const MARKET_OPEN_MMDD = '12-23'; // 현장 QR 결제 활성화 날짜 (12월 23일 당일만)
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 선생님 세션 30일
 const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 관리자 세션 12시간
 const PAY_TOKEN_TTL_MS = 1000 * 60 * 5; // 5분
@@ -925,7 +926,15 @@ function handleProductList() {
   }));
 }
 
+function assertMarketOpenToday() {
+  const mmdd = getKstDateKey().slice(5);
+  if (mmdd !== MARKET_OPEN_MMDD) {
+    throw new Error('공예품 구매는 12월 23일(수) 현장 마켓 당일에만 가능합니다.');
+  }
+}
+
 function handlePayCreateToken(userId) {
+  assertMarketOpenToday();
   const user = findUserById(userId);
   if (!user) throw new Error('사용자를 찾을 수 없습니다.');
 
@@ -962,6 +971,7 @@ function handlePayLookupToken(payload) {
 }
 
 function handlePayByProductQr(userId, payload) {
+  assertMarketOpenToday();
   const productId = String(payload.productId || '').trim();
   const quantity = Math.max(1, Math.floor(Number(payload.quantity || 1)));
 
@@ -1029,6 +1039,7 @@ function handlePayByProductQr(userId, payload) {
 }
 
 function handlePayByPosQr(payload) {
+  assertMarketOpenToday();
   const payToken = String(payload.payToken || '').trim();
   const items = Array.isArray(payload.items) ? payload.items : [];
   if (items.length === 0) throw new Error('결제할 공예품을 1개 이상 선택해 주세요.');

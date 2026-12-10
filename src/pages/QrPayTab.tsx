@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  CalendarClock,
   Camera,
   CheckCircle2,
   Coins,
@@ -18,7 +19,12 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import type { PayTokenInfo, PaymentReceipt, Product, User } from '../types';
 import { formatCoins, formatCountdown } from '../utils/format';
 import { getProductImageSrc } from '../utils/image';
-import { encodePayTokenQr, encodeProductQr, parseQrPayload } from '../utils/qr';
+import { encodePayTokenQr, parseQrPayload } from '../utils/qr';
+import {
+  getDaysUntilMarketOpen,
+  isMarketOpenToday,
+  MARKET_OPEN_LABEL,
+} from '../utils/marketSchedule';
 
 interface QrPayTabProps {
   user: User;
@@ -48,7 +54,8 @@ export function QrPayTab({
   const [tokenLoading, setTokenLoading] = useState(false);
   const [tokenError, setTokenError] = useState('');
 
-  const activeProducts = products.filter((p) => p.isActive && p.stock > 0);
+  const marketOpen = isMarketOpenToday();
+  const daysLeft = getDaysUntilMarketOpen();
 
   const issuePayToken = async () => {
     setTokenLoading(true);
@@ -66,10 +73,10 @@ export function QrPayTab({
   };
 
   useEffect(() => {
-    if (subTab === 'my_pay_qr' && !payTokenInfo && !tokenLoading && !tokenError) {
+    if (marketOpen && subTab === 'my_pay_qr' && !payTokenInfo && !tokenLoading && !tokenError) {
       void issuePayToken();
     }
-  }, [subTab, payTokenInfo, tokenLoading, tokenError]);
+  }, [marketOpen, subTab, payTokenInfo, tokenLoading, tokenError]);
 
   useEffect(() => {
     if (!payTokenInfo) return;
@@ -131,6 +138,43 @@ export function QrPayTab({
 
   const totalNeed = scannedProduct ? scannedProduct.priceCoins * quantity : 0;
   const enoughCoins = user.coins >= totalNeed;
+
+  if (!marketOpen) {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-3xl border border-[#EDE6DB] bg-white p-6 text-center shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF4F1] text-[#D96B4F]">
+            <CalendarClock className="h-7 w-7" />
+          </div>
+          <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-[#FFF6E0] px-3 py-1 text-xs font-extrabold text-[#9A6300]">
+            {daysLeft > 0 ? `현장 마켓 오픈까지 D-${daysLeft}` : '현장 마켓 운영 기간 안내'}
+          </span>
+          <h2 className="mt-2.5 text-lg font-extrabold text-[#2C2420]">
+            공예품 구매는 {MARKET_OPEN_LABEL}
+            <br />
+            현장 QR 결제로만 열려요!
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-[#786B62]">
+            앱 내 온라인 구매는 지원하지 않으며, <b>{MARKET_OPEN_LABEL} 당일 교실 현장</b>에서
+            공예품 QR을 카메라로 스캔하거나 교실 포스기에서 결제하실 수 있습니다.
+          </p>
+
+          <div className="mt-5 rounded-2xl bg-[#FAF7F2] p-4">
+            <p className="text-xs font-semibold text-[#786B62]">현재 모아둔 내 코인</p>
+            <p className="mt-1 inline-flex items-center gap-1.5 text-xl font-black text-[#9A6300]">
+              <Coins className="h-5 w-5 text-[#E8A838]" />
+              {formatCoins(user.coins)}
+            </p>
+            <p className="mt-1 text-xs text-[#2F6F5E] font-semibold">
+              {daysLeft > 0
+                ? '지금은 매일 3문제 퀴즈로 코인을 미리 모아두세요!'
+                : '참여해 주셔서 감사합니다.'}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -267,13 +311,9 @@ export function QrPayTab({
             <div className="rounded-3xl border border-[#EDE6DB] bg-white p-5 shadow-2xs">
               <QrScanner
                 onScan={(text) => void handleProductQrScan(text)}
-                title="공예품 QR 코드 스캔"
-                helperText="공예품 옆에 붙어 있는 가격표 QR을 비추면 바로 결제 화면이 열려요."
-                manualPlaceholder="예: CRAFTPAY:PROD:prd_keyring"
-                quickDemoOptions={activeProducts.slice(0, 4).map((p) => ({
-                  label: `${p.name} (${p.priceCoins}C)`,
-                  value: encodeProductQr(p.productId),
-                }))}
+                title="현장 공예품 QR 코드 스캔"
+                helperText="교실 공예품 옆에 붙어 있는 가격표 QR을 카메라로 직접 비춰 주세요. (현장 카메라 스캔 전용)"
+                allowManualInput={false}
               />
 
               {scanError && (
