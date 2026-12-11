@@ -62,7 +62,7 @@ export interface QuizSubmitResult {
   daily: DailyQuizState;
 }
 
-export type EventType = 'QUIZ' | 'CODE';
+export type EventType = 'QUIZ' | 'CODE' | 'TEXT';
 
 export interface PublicEvent {
   eventId: string;
@@ -78,6 +78,9 @@ export interface PublicEvent {
   participated: boolean;
   earnedCoins: number;
   isCorrect: boolean;
+  autoReward?: boolean;
+  answerText?: string;
+  pendingApproval?: boolean;
 }
 
 export interface AdminEvent {
@@ -92,10 +95,23 @@ export interface AdminEvent {
   rewardCoins: number;
   maxParticipants: number;
   participantCount: number;
+  pendingCount?: number;
   isActive: boolean;
   startsAt?: string;
   endsAt?: string;
   createdAt: string;
+}
+
+export interface AdminEventSubmission {
+  logId: string;
+  eventId: string;
+  userId: string;
+  userName: string;
+  department: string;
+  answerText: string;
+  isCorrect: boolean;
+  earnedCoins: number;
+  participatedAt: string;
 }
 
 export interface EventParticipateResult {
@@ -103,6 +119,7 @@ export interface EventParticipateResult {
   earnedCoins: number;
   newBalance: number;
   message: string;
+  pendingApproval?: boolean;
 }
 
 export interface Product {

@@ -30,7 +30,7 @@ const HEADERS = {
   Quizzes: ['quizId', 'category', 'question', 'optionsJson', 'correctIndex', 'explanation', 'rewardCoins', 'isActive', 'createdAt'],
   QuizLogs: ['logId', 'userId', 'quizId', 'dateKey', 'selectedIndex', 'isCorrect', 'earnedCoins', 'answeredAt'],
   Events: ['eventId', 'title', 'description', 'type', 'question', 'optionsJson', 'correctIndex', 'secretCode', 'rewardCoins', 'maxParticipants', 'isActive', 'startsAt', 'endsAt', 'createdAt'],
-  EventLogs: ['logId', 'eventId', 'userId', 'isCorrect', 'earnedCoins', 'participatedAt'],
+  EventLogs: ['logId', 'eventId', 'userId', 'isCorrect', 'earnedCoins', 'participatedAt', 'answerText'],
   Products: ['productId', 'name', 'creatorName', 'description', 'priceCoins', 'stock', 'imageUrl', 'category', 'isActive', 'createdAt'],
   Orders: ['orderId', 'userId', 'userName', 'productId', 'productName', 'quantity', 'totalCoins', 'paymentMethod', 'processedBy', 'createdAt'],
   CoinLedger: ['ledgerId', 'userId', 'delta', 'balanceAfter', 'reasonType', 'refId', 'memo', 'createdAt'],
@@ -149,6 +149,10 @@ function doPost(e) {
       requireAdminSession(token);
       return jsonResponse({ ok: true, data: handleAdminEventsList() });
     }
+    if (action === 'admin.events.submissions') {
+      requireAdminSession(token);
+      return jsonResponse({ ok: true, data: handleAdminEventSubmissions(payload) });
+    }
     if (action === 'admin.orders') {
       requireAdminSession(token);
       return jsonResponse({ ok: true, data: handleAdminOrders() });
@@ -221,6 +225,10 @@ function doPost(e) {
         case 'admin.events.delete': {
           requireAdminSession(token);
           return jsonResponse({ ok: true, data: handleAdminEventDelete(payload) });
+        }
+        case 'admin.events.approve': {
+          requireAdminSession(token);
+          return jsonResponse({ ok: true, data: handleAdminEventApprove(payload) });
         }
         case 'admin.changeAdminPin': {
           requireAdminSession(token);
@@ -814,6 +822,10 @@ function handleEventList(userId) {
       const evLogs = logs.filter((l) => l.eventId === ev.eventId);
       const myLog = evLogs.find((l) => l.userId === userId);
       const maxP = Number(ev.maxParticipants || 0);
+      const autoReward =
+        ev.type === 'TEXT' ? String(ev.secretCode || '').trim().toUpperCase() === 'AUTO' : true;
+      const myEarned = myLog ? Number(myLog.earnedCoins || 0) : 0;
+      const myCorrect = myLog ? toBool(myLog.isCorrect) : false;
       return {
         eventId: ev.eventId,
         title: ev.title,
@@ -826,8 +838,11 @@ function handleEventList(userId) {
         participantCount: evLogs.length,
         isFull: maxP > 0 && evLogs.length >= maxP,
         participated: !!myLog,
-        earnedCoins: myLog ? Number(myLog.earnedCoins || 0) : 0,
-        isCorrect: myLog ? toBool(myLog.isCorrect) : false,
+        earnedCoins: myEarned,
+        isCorrect: myCorrect,
+        autoReward,
+        answerText: myLog ? String(myLog.answerText || '') : '',
+        pendingApproval: ev.type === 'TEXT' && !!myLog && !myCorrect && myEarned === 0,
       };
     });
 }
@@ -856,7 +871,24 @@ function handleEventParticipate(userId, payload) {
   }
 
   let isCorrect = false;
-  if (ev.type === 'CODE') {
+  let answerText = '';
+  let pendingApproval = false;
+  let earnedCoins = 0;
+
+  if (ev.type === 'TEXT') {
+    answerText = String(payload.answerText || '').trim();
+    if (!answerText) throw new Error('답변을 입력해 주세요.');
+    if (answerText.length > 300) throw new Error('답변은 300자 이내로 입력해 주세요.');
+    const autoReward = String(ev.secretCode || '').trim().toUpperCase() === 'AUTO';
+    if (autoReward) {
+      isCorrect = true;
+      earnedCoins = Number(ev.rewardCoins || 0);
+    } else {
+      isCorrect = false;
+      earnedCoins = 0;
+      pendingApproval = true;
+    }
+  } else if (ev.type === 'CODE') {
     const codeInput = String(payload.secretCode || '').trim().toLowerCase();
     const answerCode = String(ev.secretCode || '').trim().toLowerCase();
     if (!codeInput) throw new Error('이벤트 코드를 입력해 주세요.');
@@ -867,6 +899,8 @@ function handleEventParticipate(userId, payload) {
       recordFailure(failKey, '이벤트 코드가 일치하지 않습니다. 다시 확인해 주세요.', EVENT_CODE_MAX_FAILURES);
     }
     clearFailures(failKey);
+    answerText = String(payload.secretCode || '').trim();
+    earnedCoins = isCorrect ? Number(ev.rewardCoins || 0) : 0;
   } else {
     const selectedIndex = Number(payload.selectedIndex);
     const optionCount = parseJsonArray(ev.optionsJson).length;
@@ -880,9 +914,9 @@ function handleEventParticipate(userId, payload) {
       throw new Error('보기를 선택해 주세요.');
     }
     isCorrect = selectedIndex === Number(ev.correctIndex);
+    earnedCoins = isCorrect ? Number(ev.rewardCoins || 0) : 0;
   }
 
-  const earnedCoins = isCorrect ? Number(ev.rewardCoins || 0) : 0;
   const logId = makeId('elg');
   appendObject(SHEET_NAMES.EVENT_LOGS, {
     logId,
@@ -891,6 +925,7 @@ function handleEventParticipate(userId, payload) {
     isCorrect,
     earnedCoins,
     participatedAt: nowIso(),
+    answerText,
   });
 
   const user = findUserById(userId);
@@ -899,11 +934,18 @@ function handleEventParticipate(userId, payload) {
     newBalance = adjustUserCoins(userId, earnedCoins, 'EVENT_REWARD', logId, '깜짝 이벤트: ' + ev.title);
   }
 
+  const message = pendingApproval
+    ? '참여가 접수되었습니다! 담당 교사 확인 후 코인이 지급됩니다.'
+    : isCorrect
+      ? '축하합니다! 이벤트 보너스 코인이 지급되었습니다.'
+      : '아쉽지만 오답입니다. 다음 이벤트를 노려보세요!';
+
   return {
     isCorrect,
     earnedCoins,
     newBalance,
-    message: isCorrect ? '축하합니다! 이벤트 보너스 코인이 지급되었습니다.' : '아쉽지만 오답입니다. 다음 이벤트를 노려보세요!',
+    message,
+    pendingApproval,
   };
 }
 
@@ -1291,29 +1333,37 @@ function handleAdminQuizDelete(payload) {
 
 function handleAdminEventsList() {
   const logs = readObjects(SHEET_NAMES.EVENT_LOGS);
-  return readObjects(SHEET_NAMES.EVENTS).map((e) => ({
-    eventId: e.eventId,
-    title: e.title,
-    description: e.description,
-    type: e.type,
-    question: e.question,
-    options: parseJsonArray(e.optionsJson),
-    correctIndex: Number(e.correctIndex || 0),
-    secretCode: e.secretCode || '',
-    rewardCoins: Number(e.rewardCoins || 0),
-    maxParticipants: Number(e.maxParticipants || 0),
-    participantCount: logs.filter((l) => l.eventId === e.eventId).length,
-    isActive: toBool(e.isActive),
-    startsAt: e.startsAt || '',
-    endsAt: e.endsAt || '',
-    createdAt: e.createdAt,
-  }));
+  return readObjects(SHEET_NAMES.EVENTS).map((e) => {
+    const evLogs = logs.filter((l) => l.eventId === e.eventId);
+    const pendingCount =
+      e.type === 'TEXT'
+        ? evLogs.filter((l) => !toBool(l.isCorrect) && Number(l.earnedCoins || 0) === 0).length
+        : 0;
+    return {
+      eventId: e.eventId,
+      title: e.title,
+      description: e.description,
+      type: e.type,
+      question: e.question,
+      options: parseJsonArray(e.optionsJson),
+      correctIndex: Number(e.correctIndex || 0),
+      secretCode: e.secretCode || '',
+      rewardCoins: Number(e.rewardCoins || 0),
+      maxParticipants: Number(e.maxParticipants || 0),
+      participantCount: evLogs.length,
+      pendingCount,
+      isActive: toBool(e.isActive),
+      startsAt: e.startsAt || '',
+      endsAt: e.endsAt || '',
+      createdAt: e.createdAt,
+    };
+  });
 }
 
 function handleAdminEventSave(payload) {
   const isNew = !payload.eventId;
   const eventId = isNew ? makeId('evt') : String(payload.eventId);
-  const type = payload.type === 'CODE' ? 'CODE' : 'QUIZ';
+  const type = payload.type === 'CODE' ? 'CODE' : payload.type === 'TEXT' ? 'TEXT' : 'QUIZ';
   const options = Array.isArray(payload.options) ? payload.options.map((s) => String(s).trim()).filter(Boolean) : [];
 
   if (!payload.title) throw new Error('이벤트 제목을 입력해 주세요.');
@@ -1321,6 +1371,13 @@ function handleAdminEventSave(payload) {
   if (type === 'QUIZ' && (!payload.question || options.length < 2)) {
     throw new Error('퀴즈형 이벤트는 질문과 보기 2개 이상이 필요합니다.');
   }
+
+  const secretCodeValue =
+    type === 'TEXT'
+      ? String(payload.secretCode || '').trim().toUpperCase() === 'AUTO'
+        ? 'AUTO'
+        : 'MANUAL'
+      : String(payload.secretCode || '').trim();
 
   const record = {
     eventId,
@@ -1331,7 +1388,7 @@ function handleAdminEventSave(payload) {
     optionsJson: JSON.stringify(options),
     correctIndex:
       type === 'QUIZ' ? Math.min(options.length - 1, Math.max(0, Number(payload.correctIndex || 0))) : 0,
-    secretCode: String(payload.secretCode || '').trim(),
+    secretCode: secretCodeValue,
     rewardCoins: Math.max(1, Math.round(Number(payload.rewardCoins || 20))),
     maxParticipants: Math.max(0, Math.round(Number(payload.maxParticipants || 0))),
     isActive: payload.isActive !== false,
@@ -1351,6 +1408,61 @@ function handleAdminEventSave(payload) {
 function handleAdminEventDelete(payload) {
   deleteObjectById(SHEET_NAMES.EVENTS, 'eventId', String(payload.eventId || ''));
   return { deleted: true };
+}
+
+function handleAdminEventSubmissions(payload) {
+  const eventId = String(payload.eventId || '').trim();
+  const logs = readObjects(SHEET_NAMES.EVENT_LOGS).filter((l) => l.eventId === eventId);
+  const users = readObjects(SHEET_NAMES.USERS);
+  const userMap = {};
+  users.forEach((u) => {
+    userMap[u.userId] = u;
+  });
+
+  return logs
+    .map((l) => {
+      const u = userMap[l.userId];
+      return {
+        logId: l.logId,
+        eventId: l.eventId,
+        userId: l.userId,
+        userName: u ? u.name : '(알 수 없음)',
+        department: u ? u.department || '' : '',
+        answerText: String(l.answerText || ''),
+        isCorrect: toBool(l.isCorrect),
+        earnedCoins: Number(l.earnedCoins || 0),
+        participatedAt: l.participatedAt,
+      };
+    })
+    .sort((a, b) => String(b.participatedAt).localeCompare(String(a.participatedAt)));
+}
+
+function handleAdminEventApprove(payload) {
+  const logId = String(payload.logId || '').trim();
+  const log = readObjects(SHEET_NAMES.EVENT_LOGS).find((l) => l.logId === logId);
+  if (!log) throw new Error('참여 기록을 찾을 수 없습니다.');
+  if (Number(log.earnedCoins || 0) > 0 || toBool(log.isCorrect)) {
+    throw new Error('이미 코인이 지급된 참여 기록입니다.');
+  }
+
+  const ev = readObjects(SHEET_NAMES.EVENTS).find((e) => e.eventId === log.eventId);
+  if (!ev) throw new Error('해당 이벤트를 찾을 수 없습니다.');
+
+  const rewardCoins = Math.max(1, Number(ev.rewardCoins || 0));
+  const newBalance = adjustUserCoins(
+    log.userId,
+    rewardCoins,
+    'EVENT_REWARD',
+    logId,
+    '이벤트 승인 지급: ' + ev.title
+  );
+
+  updateObjectById(SHEET_NAMES.EVENT_LOGS, 'logId', logId, {
+    isCorrect: true,
+    earnedCoins: rewardCoins,
+  });
+
+  return { approved: true, earnedCoins: rewardCoins, newBalance };
 }
 
 function handleAdminOrders() {
@@ -1561,6 +1673,19 @@ function getSheet(name) {
   if (!sheet) {
     setupSheets();
     sheet = ss.getSheetByName(name);
+  }
+  // 기존 시트에 신규 컬럼(예: EventLogs.answerText)이 없으면 헤더 자동 확장
+  const expectedHeaders = HEADERS[name];
+  if (sheet && expectedHeaders && sheet.getLastRow() >= 1 && sheet.getLastColumn() < expectedHeaders.length) {
+    const startCol = sheet.getLastColumn() + 1;
+    const missing = expectedHeaders.slice(startCol - 1);
+    sheet.getRange(1, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold').setBackground('#F3EDE2');
+    const maxRows = Math.max(sheet.getMaxRows(), 2);
+    missing.forEach((h, i) => {
+      if (!NUMERIC_OR_BOOL_COLUMNS[h]) {
+        sheet.getRange(2, startCol + i, maxRows - 1, 1).setNumberFormat('@');
+      }
+    });
   }
   return sheet;
 }

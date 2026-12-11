@@ -60,6 +60,7 @@ interface StoredEventLog {
   isCorrect: boolean;
   earnedCoins: number;
   participatedAt: string;
+  answerText?: string;
 }
 
 interface MockDb {
@@ -488,6 +489,8 @@ export async function callMockAction<T>(
         .map((ev) => {
           const evLogs = db.eventLogs.filter((l) => l.eventId === ev.eventId);
           const myLog = evLogs.find((l) => l.userId === session.userId);
+          const autoReward =
+            ev.type === 'TEXT' ? ev.secretCode.trim().toUpperCase() === 'AUTO' : true;
           return {
             eventId: ev.eventId,
             title: ev.title,
@@ -502,6 +505,10 @@ export async function callMockAction<T>(
             participated: !!myLog,
             earnedCoins: myLog ? myLog.earnedCoins : 0,
             isCorrect: myLog ? myLog.isCorrect : false,
+            autoReward,
+            answerText: myLog?.answerText || '',
+            pendingApproval:
+              ev.type === 'TEXT' && !!myLog && !myLog.isCorrect && myLog.earnedCoins === 0,
           };
         });
       return list as T;
@@ -522,20 +529,37 @@ export async function callMockAction<T>(
       }
 
       let isCorrect = false;
-      if (ev.type === 'CODE') {
+      let answerText = '';
+      let pendingApproval = false;
+      let earnedCoins = 0;
+
+      if (ev.type === 'TEXT') {
+        answerText = String(payload.answerText || '').trim();
+        if (!answerText) throw new Error('답변을 입력해 주세요.');
+        if (answerText.length > 300) throw new Error('답변은 300자 이내로 입력해 주세요.');
+        const autoReward = ev.secretCode.trim().toUpperCase() === 'AUTO';
+        if (autoReward) {
+          isCorrect = true;
+          earnedCoins = ev.rewardCoins;
+        } else {
+          pendingApproval = true;
+        }
+      } else if (ev.type === 'CODE') {
         const input = String(payload.secretCode || '').trim().toLowerCase();
         if (!input) throw new Error('비밀코드를 입력해 주세요.');
         if (input !== ev.secretCode.trim().toLowerCase()) {
           throw new Error('비밀코드가 일치하지 않습니다.');
         }
         isCorrect = true;
+        answerText = String(payload.secretCode || '').trim();
+        earnedCoins = ev.rewardCoins;
       } else {
         const idx = Number(payload.selectedIndex);
         if (Number.isNaN(idx)) throw new Error('보기를 선택해 주세요.');
         isCorrect = idx === ev.correctIndex;
+        earnedCoins = isCorrect ? ev.rewardCoins : 0;
       }
 
-      const earnedCoins = isCorrect ? ev.rewardCoins : 0;
       const logId = makeId('elg');
       db.eventLogs.push({
         logId,
@@ -544,6 +568,7 @@ export async function callMockAction<T>(
         isCorrect,
         earnedCoins,
         participatedAt: new Date().toISOString(),
+        answerText,
       });
 
       const user = db.users.find((u) => u.userId === session.userId)!;
@@ -556,7 +581,12 @@ export async function callMockAction<T>(
         isCorrect,
         earnedCoins,
         newBalance,
-        message: isCorrect ? '축하합니다! 이벤트 보너스 코인이 지급되었습니다.' : '아쉽지만 오답입니다!',
+        pendingApproval,
+        message: pendingApproval
+          ? '참여가 접수되었습니다! 담당 교사 확인 후 코인이 지급됩니다.'
+          : isCorrect
+            ? '축하합니다! 이벤트 보너스 코인이 지급되었습니다.'
+            : '아쉽지만 오답입니다!',
       };
       return res as T;
     }
@@ -853,17 +883,24 @@ export async function callMockAction<T>(
 
     case 'admin.events.list': {
       requireSession(db, 'admin');
-      return db.events.map((ev) => ({
-        ...ev,
-        participantCount: db.eventLogs.filter((l) => l.eventId === ev.eventId).length,
-      })) as T;
+      return db.events.map((ev) => {
+        const evLogs = db.eventLogs.filter((l) => l.eventId === ev.eventId);
+        return {
+          ...ev,
+          participantCount: evLogs.length,
+          pendingCount:
+            ev.type === 'TEXT'
+              ? evLogs.filter((l) => !l.isCorrect && l.earnedCoins === 0).length
+              : 0,
+        };
+      }) as T;
     }
 
     case 'admin.events.save': {
       requireSession(db, 'admin');
       const isNew = !payload.eventId;
       const eventId = isNew ? makeId('evt') : String(payload.eventId);
-      const type = payload.type === 'CODE' ? 'CODE' : 'QUIZ';
+      const type = payload.type === 'CODE' ? 'CODE' : payload.type === 'TEXT' ? 'TEXT' : 'QUIZ';
       const options = Array.isArray(payload.options)
         ? payload.options.map((s) => String(s).trim()).filter(Boolean)
         : [];
@@ -873,6 +910,13 @@ export async function callMockAction<T>(
         throw new Error('퀴즈형 이벤트는 질문과 보기 2개 이상이 필요합니다.');
       }
 
+      const secretCodeValue =
+        type === 'TEXT'
+          ? String(payload.secretCode || '').trim().toUpperCase() === 'AUTO'
+            ? 'AUTO'
+            : 'MANUAL'
+          : String(payload.secretCode || '').trim();
+
       const existingCount = db.eventLogs.filter((l) => l.eventId === eventId).length;
       const record: AdminEvent = {
         eventId,
@@ -881,8 +925,8 @@ export async function callMockAction<T>(
         type,
         question: String(payload.question || '').trim(),
         options,
-        correctIndex: Number(payload.correctIndex || 0),
-        secretCode: String(payload.secretCode || '').trim(),
+        correctIndex: type === 'QUIZ' ? Number(payload.correctIndex || 0) : 0,
+        secretCode: secretCodeValue,
         rewardCoins: Math.max(1, Math.round(Number(payload.rewardCoins || 20))),
         maxParticipants: Math.max(0, Math.round(Number(payload.maxParticipants || 0))),
         participantCount: existingCount,
@@ -904,6 +948,52 @@ export async function callMockAction<T>(
       db.events = db.events.filter((e) => e.eventId !== String(payload.eventId || ''));
       saveDb(db);
       return { deleted: true } as T;
+    }
+
+    case 'admin.events.submissions': {
+      requireSession(db, 'admin');
+      const eventId = String(payload.eventId || '');
+      return db.eventLogs
+        .filter((l) => l.eventId === eventId)
+        .map((l) => {
+          const u = db.users.find((x) => x.userId === l.userId);
+          return {
+            logId: l.logId,
+            eventId: l.eventId,
+            userId: l.userId,
+            userName: u ? u.name : '(알 수 없음)',
+            department: u ? u.department : '',
+            answerText: l.answerText || '',
+            isCorrect: l.isCorrect,
+            earnedCoins: l.earnedCoins,
+            participatedAt: l.participatedAt,
+          };
+        })
+        .sort((a, b) => b.participatedAt.localeCompare(a.participatedAt)) as T;
+    }
+
+    case 'admin.events.approve': {
+      requireSession(db, 'admin');
+      const logId = String(payload.logId || '');
+      const log = db.eventLogs.find((l) => l.logId === logId);
+      if (!log) throw new Error('참여 기록을 찾을 수 없습니다.');
+      if (log.earnedCoins > 0 || log.isCorrect) {
+        throw new Error('이미 코인이 지급된 참여 기록입니다.');
+      }
+      const ev = db.events.find((e) => e.eventId === log.eventId);
+      if (!ev) throw new Error('해당 이벤트를 찾을 수 없습니다.');
+      const newBalance = adjustCoins(
+        db,
+        log.userId,
+        ev.rewardCoins,
+        'EVENT_REWARD',
+        logId,
+        `이벤트 승인 지급: ${ev.title}`
+      );
+      log.isCorrect = true;
+      log.earnedCoins = ev.rewardCoins;
+      saveDb(db);
+      return { approved: true, earnedCoins: ev.rewardCoins, newBalance } as T;
     }
 
     case 'admin.orders': {

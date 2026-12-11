@@ -1,6 +1,7 @@
 import type {
   AdminDashboardData,
   AdminEvent,
+  AdminEventSubmission,
   AdminQuiz,
   AdminUserRow,
   CoinLedgerEntry,
@@ -75,7 +76,7 @@ export const api = {
 
   async participateEvent(
     eventId: string,
-    answer: { selectedIndex?: number; secretCode?: string }
+    answer: { selectedIndex?: number; secretCode?: string; answerText?: string }
   ): Promise<EventParticipateResult> {
     return request<EventParticipateResult>('event.participate', { eventId, ...answer });
   },
@@ -149,6 +150,16 @@ export const api = {
 
   async deleteEvent(eventId: string): Promise<{ deleted: boolean }> {
     return request('admin.events.delete', { eventId });
+  },
+
+  async listEventSubmissions(eventId: string): Promise<AdminEventSubmission[]> {
+    return request<AdminEventSubmission[]>('admin.events.submissions', { eventId });
+  },
+
+  async approveEventSubmission(
+    logId: string
+  ): Promise<{ approved: boolean; earnedCoins: number; newBalance: number }> {
+    return request('admin.events.approve', { logId });
   },
 
   async listAdminOrders(): Promise<Order[]> {

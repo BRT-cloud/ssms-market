@@ -6,6 +6,7 @@ import {
   Gift,
   KeyRound,
   Loader2,
+  MessageSquareText,
   Sparkles,
   XCircle,
 } from 'lucide-react';
@@ -84,16 +85,16 @@ export function QuizTab({
       const payload =
         ev.type === 'CODE'
           ? { secretCode: eventCodes[ev.eventId] || '' }
-          : { selectedIndex: eventSelections[ev.eventId] };
+          : ev.type === 'TEXT'
+            ? { answerText: eventCodes[ev.eventId] || '' }
+            : { selectedIndex: eventSelections[ev.eventId] };
       const res = await api.participateEvent(ev.eventId, payload);
       onCoinsChanged(res.newBalance);
       setEventMessage((prev) => ({
         ...prev,
         [ev.eventId]: {
-          ok: res.isCorrect,
-          text: res.isCorrect
-            ? `${res.message} (+${formatCoins(res.earnedCoins)})`
-            : res.message,
+          ok: res.isCorrect || Boolean(res.pendingApproval),
+          text: res.earnedCoins > 0 ? `${res.message} (+${formatCoins(res.earnedCoins)})` : res.message,
         },
       }));
       await onEventsUpdated();
@@ -321,7 +322,13 @@ export function QuizTab({
                   <div className="flex items-start justify-between gap-2">
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF6E0] px-2.5 py-0.5 text-[11px] font-bold text-[#9A6300]">
                       <Sparkles className="h-3 w-3" />
-                      {ev.type === 'CODE' ? '비밀코드 이벤트' : '보너스 퀴즈'}
+                      {ev.type === 'CODE'
+                        ? '비밀코드 이벤트'
+                        : ev.type === 'TEXT'
+                          ? ev.autoReward
+                            ? '주관식 이벤트 · 즉시 지급'
+                            : '주관식 이벤트 · 확인 후 지급'
+                          : '보너스 퀴즈'}
                     </span>
                     <span className="font-extrabold text-[#D96B4F]">
                       +{formatCoins(ev.rewardCoins)}
@@ -338,12 +345,62 @@ export function QuizTab({
                   )}
 
                   {ev.participated ? (
-                    <div className="mt-4 rounded-2xl bg-[#E6F4EF] p-3 text-xs font-bold text-[#1F5647]">
-                      참여 완료! {ev.earnedCoins > 0 ? `+${formatCoins(ev.earnedCoins)} 적립됨` : '참여해 주셔서 감사합니다'}
-                    </div>
+                    ev.pendingApproval ? (
+                      <div className="mt-4 rounded-2xl bg-[#FFF8E6] p-3 text-xs text-[#8A5A00]">
+                        <p className="font-bold">접수 완료! 담당 교사 확인 후 코인이 지급됩니다.</p>
+                        {ev.answerText && (
+                          <p className="mt-1 text-[11px] text-[#786B62]">
+                            내 제출 답변: <b className="text-[#2C2420]">{ev.answerText}</b>
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-4 rounded-2xl bg-[#E6F4EF] p-3 text-xs font-bold text-[#1F5647]">
+                        <p>
+                          참여 완료!{' '}
+                          {ev.earnedCoins > 0
+                            ? `+${formatCoins(ev.earnedCoins)} 지급됨`
+                            : '참여해 주셔서 감사합니다'}
+                        </p>
+                        {ev.type === 'TEXT' && ev.answerText && (
+                          <p className="mt-1 text-[11px] font-medium text-[#2F6F5E]">
+                            제출 답변: {ev.answerText}
+                          </p>
+                        )}
+                      </div>
+                    )
                   ) : ev.isFull ? (
                     <div className="mt-4 rounded-2xl bg-[#FAF7F2] p-3 text-xs font-bold text-[#786B62]">
                       선착순 인원이 마감되었습니다.
+                    </div>
+                  ) : ev.type === 'TEXT' ? (
+                    <div className="mt-4 space-y-2">
+                      {ev.question && (
+                        <p className="text-xs font-bold text-[#2C2420]">{ev.question}</p>
+                      )}
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <MessageSquareText className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#786B62]" />
+                          <input
+                            type="text"
+                            maxLength={300}
+                            value={eventCodes[ev.eventId] || ''}
+                            onChange={(e) =>
+                              setEventCodes((prev) => ({ ...prev, [ev.eventId]: e.target.value }))
+                            }
+                            placeholder={ev.question || '단답형 답변을 입력해 주세요'}
+                            className="w-full rounded-xl border border-[#EDE6DB] bg-[#FAF7F2] py-2.5 pr-3 pl-9 text-xs text-[#2C2420] outline-none focus:border-[#E8A838]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={eventLoadingId === ev.eventId || !(eventCodes[ev.eventId] || '').trim()}
+                          onClick={() => void handleParticipateEvent(ev)}
+                          className="shrink-0 rounded-xl bg-[#E8A838] px-4 py-2.5 text-xs font-bold text-[#2C2420] hover:bg-[#D89726] disabled:opacity-50"
+                        >
+                          {ev.autoReward ? '제출 · 코인 받기' : '제출하기'}
+                        </button>
+                      </div>
                     </div>
                   ) : ev.type === 'CODE' ? (
                     <div className="mt-4 flex gap-2">
