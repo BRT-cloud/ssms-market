@@ -1036,7 +1036,7 @@ export const SEED_QUIZZES: AdminQuiz[] = [
 export const SEED_EVENTS: AdminEvent[] = [
   {
     eventId: 'evt_welcome_quiz',
-    title: '마음공방 오픈 기념! 보너스 퀴즈',
+    title: '사.사 (사람을 사랑하자) 오픈 기념! 보너스 퀴즈',
     description:
       '우리반 공예품 마켓 오픈을 기념하여 드리는 특별 보너스 문제예요. 맞히면 30코인을 바로 드립니다!',
     type: 'QUIZ',

@@ -1,5 +1,5 @@
 /**
- * 마음공방 (우리반 공예품 QR 코인 마켓 × 장애인식개선 퀴즈)
+ * 사.사 (사람을 사랑하자) — 우리반 공예품 QR 코인 마켓 × 장애인식개선 퀴즈
  * Google Apps Script 서버리스 백엔드
  *
  * 사용 방법:
@@ -247,7 +247,7 @@ function jsonResponse(obj) {
 
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('마음공방 관리')
+    .createMenu('사.사 (사람을 사랑하자) 관리')
     .addItem('시트 및 기본 데이터 초기화 (최초 1회)', 'setupSheets')
     .addItem('신규 기본 퀴즈 자동 추가 (중복 제외)', 'syncSeedQuizzes')
     .addItem('빈 상품ID · 활성상태 자동 채우기', 'fillMissingProductIds')
@@ -519,7 +519,7 @@ function setupSheets() {
     productSheet.getRange(2, 1, seedProducts.length, HEADERS.Products.length).setValues(seedProducts);
   }
 
-  return '마음공방 시트 및 기본 데이터 초기화가 완료되었습니다!';
+  return '사.사 (사람을 사랑하자) 시트 및 기본 데이터 초기화가 완료되었습니다!';
 }
 
 // ============================================================================
@@ -2528,7 +2528,7 @@ function getSeedEvents() {
   return [
     {
       eventId: 'evt_welcome_quiz',
-      title: '마음공방 오픈 기념! 보너스 퀴즈',
+      title: '사.사 (사람을 사랑하자) 오픈 기념! 보너스 퀴즈',
       description: '우리반 공예품 마켓 오픈을 기념하여 드리는 특별 보너스 문제예요. 맞히면 30코인을 바로 드립니다!',
       type: 'QUIZ',
       question: '장애인의 날은 매년 며칠일까요?',

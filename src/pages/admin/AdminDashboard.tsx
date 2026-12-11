@@ -50,7 +50,7 @@ export function AdminDashboard({ onNavigate, onOpenPrintAll }: AdminDashboardPro
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-[#2C2420]">우리반 마음공방 운영 현황</h1>
+          <h1 className="text-xl font-extrabold text-[#2C2420]">사.사 (사람을 사랑하자) 운영 현황</h1>
           <p className="text-xs text-[#786B62]">
             선생님 참여 현황과 공예품 판매 통계를 한눈에 확인하세요
           </p>

@@ -41,7 +41,7 @@ export function TeacherLayout({
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-extrabold text-[#2C2420]">마음공방</span>
+                <span className="text-sm font-extrabold text-[#2C2420]">사.사 (사람을 사랑하자)</span>
                 {mode === 'demo' && (
                   <span className="rounded-md bg-[#FFF3DC] px-1.5 py-0.5 text-[10px] font-bold text-[#9A6300]">
                     체험

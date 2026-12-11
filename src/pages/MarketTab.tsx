@@ -41,7 +41,7 @@ export function MarketTab({ products, userCoins, onGoToQrPay }: MarketTabProps) 
           <Sparkles className="h-3.5 w-3.5" />
           학생들이 직접 만든 세상에 하나뿐인 작품
         </p>
-        <h2 className="mt-1 text-base font-extrabold text-[#2C2420]">우리반 마음공방 전시대</h2>
+        <h2 className="mt-1 text-base font-extrabold text-[#2C2420]">사.사 (사람을 사랑하자) 전시대</h2>
         <p className="mt-0.5 text-xs text-[#786B62]">
           {marketOpen
             ? '오늘 현장 마켓이 열렸어요! 교실에서 QR 코드를 카메라로 스캔해 구매할 수 있습니다.'

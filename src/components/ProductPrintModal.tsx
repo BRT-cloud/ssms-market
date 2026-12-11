@@ -51,7 +51,7 @@ export function ProductPrintModal({ products, onClose }: ProductPrintModalProps)
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <span className="inline-block rounded-full bg-[#FAF7F2] px-2.5 py-0.5 text-[11px] font-semibold text-[#D96B4F]">
-                    마음공방 · {product.category}
+                    사.사 (사람을 사랑하자) · {product.category}
                   </span>
                   <h4 className="text-base font-extrabold text-[#2C2420]">{product.name}</h4>
                   <p className="text-xs font-medium text-[#786B62]">
@@ -63,7 +63,7 @@ export function ProductPrintModal({ products, onClose }: ProductPrintModalProps)
                     </span>
                   </div>
                   <p className="text-[10px] text-[#786B62]">
-                    마음공방 앱 → [QR 결제]에서 스캔해 주세요
+                    사.사 앱 → [QR 결제]에서 스캔해 주세요
                   </p>
                 </div>
                 <QrCodeDisplay

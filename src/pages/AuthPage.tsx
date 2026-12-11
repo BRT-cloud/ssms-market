@@ -129,7 +129,7 @@ export function AuthPage({ onLoginSuccess, onOpenSettings }: AuthPageProps) {
               <Sparkles className="h-3 w-3" />
               장애인식개선 퀴즈 × 우리반 공예품 마켓
             </p>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight">마음공방</h1>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight">사.사 (사람을 사랑하자)</h1>
             <p className="mt-1 text-xs text-white/85">
               1일 3문제 퀴즈로 코인을 모아 학생들의 정성 어린 작품을 만나보세요
             </p>

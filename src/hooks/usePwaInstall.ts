@@ -109,7 +109,7 @@ export function usePwaInstall() {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: '마음공방 · 우리반 공예품 QR 코인 마켓',
+          title: '사.사 (사람을 사랑하자) · 우리반 공예품 QR 코인 마켓',
           text: '장애인식개선 퀴즈로 코인을 모으고 공예품을 QR로 구매해 보세요!',
           url,
         });

@@ -32,7 +32,7 @@ export function HomeTab({ user, dailyQuiz, events, products, onNavigate }: HomeT
           <div>
             <p className="text-xs font-medium text-white/80">
               {user.department ? `${user.department} · ` : ''}
-              {user.name} 선생님의 마음 지갑
+              {user.name} 선생님의 사.사 코인 지갑
             </p>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-black tracking-tight">{user.coins.toLocaleString()}</span>

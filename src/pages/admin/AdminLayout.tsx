@@ -51,7 +51,7 @@ export function AdminLayout({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-extrabold text-[#2C2420]">마음공방 관리자</span>
+                <span className="text-sm font-extrabold text-[#2C2420]">사.사 (사람을 사랑하자) 관리자</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                     mode === 'gas'

@@ -165,7 +165,7 @@ export function App() {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#FAF7F2]">
         <Loader2 className="h-8 w-8 animate-spin text-[#D96B4F]" />
-        <p className="text-xs font-bold text-[#786B62]">마음공방을 준비하고 있어요...</p>
+        <p className="text-xs font-bold text-[#786B62]">사.사 (사람을 사랑하자)를 준비하고 있어요...</p>
       </div>
     );
   }
