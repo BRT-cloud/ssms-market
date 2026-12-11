@@ -3,9 +3,10 @@ import type { ConnectionConfig } from '../types';
 const CONFIG_STORAGE_KEY = 'maeum_craft_connection_v1';
 const SESSION_TOKEN_KEY = 'maeum_craft_session_token_v1';
 
+// 현재 운영 중인 최신 Google Apps Script 웹 앱 URL (Vercel의 이전 환경변수 캐시보다 우선 적용)
 const DEFAULT_GAS_URL =
   'https://script.google.com/macros/s/AKfycbwcNjCiublDi_MtV67PRGtrt64uttwRAnq4MYDY191Pxh1-_4z4P0SX2OR1SW83BHSY/exec';
-const ENV_GAS_URL = (import.meta.env.VITE_GAS_API_URL || DEFAULT_GAS_URL).trim();
+const ENV_GAS_URL = DEFAULT_GAS_URL;
 const ENV_SECRET = (import.meta.env.VITE_APP_SECRET || '').trim();
 
 export function isConnectionSettingsAllowed(): boolean {
