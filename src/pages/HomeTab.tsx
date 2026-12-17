@@ -3,7 +3,7 @@ import { InstallAppBanner } from '../components/InstallAppBanner';
 import type { DailyQuizState, Product, PublicEvent, User } from '../types';
 import { formatCoins } from '../utils/format';
 import { getProductImageSrc } from '../utils/image';
-import { isMarketOpenToday, MARKET_OPEN_LABEL } from '../utils/marketSchedule';
+import { isDoubleCoinActive, isMarketOpenToday, MARKET_OPEN_LABEL } from '../utils/marketSchedule';
 import type { TeacherTabId } from './TeacherLayout';
 
 interface HomeTabProps {
@@ -16,6 +16,7 @@ interface HomeTabProps {
 
 export function HomeTab({ user, dailyQuiz, events, products, onNavigate }: HomeTabProps) {
   const marketOpen = isMarketOpenToday();
+  const doubleCoin = isDoubleCoinActive();
   const answered = dailyQuiz?.answeredCount ?? 0;
   const limit = dailyQuiz?.dailyLimit ?? 3;
   const progressPct = Math.min(100, Math.round((answered / limit) * 100));
@@ -68,10 +69,21 @@ export function HomeTab({ user, dailyQuiz, events, products, onNavigate }: HomeT
       <section className="rounded-3xl border border-[#EDE6DB] bg-white p-5 shadow-2xs">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#FDECE8] px-2.5 py-0.5 text-[11px] font-bold text-[#D96B4F]">
-              <BookOpenCheck className="h-3 w-3" />
-              오늘의 장애인식개선 퀴즈
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FDECE8] px-2.5 py-0.5 text-[11px] font-bold text-[#D96B4F]">
+                <BookOpenCheck className="h-3 w-3" />
+                오늘의 장애인식개선 퀴즈
+              </span>
+              {doubleCoin ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3DC] px-2.5 py-0.5 text-[11px] font-extrabold text-[#9A6300]">
+                  🔥 코인 2배 이벤트 중!
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EF] px-2.5 py-0.5 text-[11px] font-bold text-[#2F6F5E]">
+                  12/18부터 정답 코인 2배!
+                </span>
+              )}
+            </div>
             <h2 className="mt-2 text-base font-extrabold text-[#2C2420]">
               {answered >= limit
                 ? '오늘 3문제를 모두 완료했어요!'

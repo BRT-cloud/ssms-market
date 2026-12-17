@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import type { DailyQuizState, PublicEvent, QuizSubmitResult } from '../types';
 import { formatCoins } from '../utils/format';
+import { isDoubleCoinActive } from '../utils/marketSchedule';
 import { applyLocalDailyQuizGuard, recordLocalQuizSolved } from '../utils/quizGuard';
 
 interface QuizTabProps {
@@ -191,7 +192,7 @@ export function QuizTab({
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF6E0] px-3 py-1 text-[11px] font-extrabold text-[#9A6300]">
                   <Coins className="h-3.5 w-3.5 text-[#E8A838]" />
-                  정답 시 +{formatCoins(currentQuiz.rewardCoins)}
+                  {isDoubleCoinActive() ? '🔥 2배 적용 · ' : ''}정답 시 +{formatCoins(currentQuiz.rewardCoins)}
                 </span>
               </div>
 

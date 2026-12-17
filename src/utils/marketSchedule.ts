@@ -18,6 +18,17 @@ export function isMarketOpenToday(): boolean {
   return month === MARKET_OPEN_MONTH && day === MARKET_OPEN_DAY;
 }
 
+// 12월 18일부터 퀴즈 정답 코인 2배 이벤트
+export const DOUBLE_COIN_START_DATE = '2026-12-18';
+
+export function isDoubleCoinActive(): boolean {
+  return getKstNowParts().dateKey >= DOUBLE_COIN_START_DATE;
+}
+
+export function getQuizCoinMultiplier(): number {
+  return isDoubleCoinActive() ? 2 : 1;
+}
+
 /** 12월 23일까지 남은 일수 (양수: 오픈 전, 0: 당일, 음수: 종료 후) */
 export function getDaysUntilMarketOpen(): number {
   const { year, month, day } = getKstNowParts();
