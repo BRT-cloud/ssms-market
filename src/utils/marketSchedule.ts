@@ -25,8 +25,12 @@ export function isDoubleCoinActive(): boolean {
   return getKstNowParts().dateKey >= DOUBLE_COIN_START_DATE;
 }
 
-export function getQuizCoinMultiplier(): number {
-  return isDoubleCoinActive() ? 2 : 1;
+export function calculateQuizRewardCoins(baseReward: number): number {
+  const base = Number(baseReward || 10);
+  if (!isDoubleCoinActive()) return base;
+  if (base <= 10) return 40;
+  if (base <= 15) return 50;
+  return base * 2;
 }
 
 /** 12월 23일까지 남은 일수 (양수: 오픈 전, 0: 당일, 음수: 종료 후) */

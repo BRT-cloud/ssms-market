@@ -1,6 +1,7 @@
 import { SEED_EVENTS, SEED_PRODUCTS, SEED_QUIZZES } from '../data/seedData';
 import {
-  getQuizCoinMultiplier,
+  calculateQuizRewardCoins,
+  isDoubleCoinActive,
   isMarketOpenToday,
   MARKET_OPEN_LABEL,
 } from '../utils/marketSchedule';
@@ -243,13 +244,12 @@ function buildDailyQuizState(db: MockDb, userId: string): DailyQuizState {
     if (pool.length > 0) {
       const idx = hashNumber(`${userId}:${dateKey}:${todayLogs.length}`) % pool.length;
       const picked = pool[idx];
-      const multiplier = getQuizCoinMultiplier();
       currentQuiz = {
         quizId: picked.quizId,
         category: picked.category,
         question: picked.question,
         options: picked.options,
-        rewardCoins: picked.rewardCoins * multiplier,
+        rewardCoins: calculateQuizRewardCoins(picked.rewardCoins),
       };
     }
   }
@@ -457,8 +457,8 @@ export async function callMockAction<T>(
       if (!quiz) throw new Error('문제를 찾을 수 없습니다.');
 
       const isCorrect = selectedIndex === quiz.correctIndex;
-      const multiplier = getQuizCoinMultiplier();
-      const earnedCoins = isCorrect ? quiz.rewardCoins * multiplier : 0;
+      const isBonusEvent = isDoubleCoinActive();
+      const earnedCoins = isCorrect ? calculateQuizRewardCoins(quiz.rewardCoins) : 0;
       const logId = makeId('qlg');
       db.quizLogs.push({
         logId,
@@ -474,7 +474,7 @@ export async function callMockAction<T>(
       const user = db.users.find((u) => u.userId === session.userId)!;
       let newBalance = user.coins;
       if (earnedCoins > 0) {
-        const memo = multiplier > 1 ? '오늘의 퀴즈 정답 적립 (2배 이벤트!)' : '오늘의 퀴즈 정답 적립';
+        const memo = isBonusEvent ? '오늘의 퀴즈 정답 적립 (보너스 이벤트!)' : '오늘의 퀴즈 정답 적립';
         newBalance = adjustCoins(db, session.userId, earnedCoins, 'QUIZ_REWARD', logId, memo);
       }
       saveDb(db);

@@ -54,10 +54,10 @@ const NUMERIC_OR_BOOL_COLUMNS = {
   isCorrect: true,
 };
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const DAILY_QUIZ_LIMIT = 3;
 const MARKET_OPEN_MMDD = '12-23'; // 현장 QR 결제 활성화 날짜 (12월 23일 당일만)
-const DOUBLE_COIN_START_DATE = '2026-12-18'; // 12월 18일부터 퀴즈 정답 코인 2배 이벤트
+const DOUBLE_COIN_START_DATE = '2026-12-18'; // 12월 18일부터 퀴즈 정답 코인 상향 이벤트 (40~50C)
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 선생님 세션 30일
 const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 관리자 세션 12시간
 const PAY_TOKEN_TTL_MS = 1000 * 60 * 5; // 5분
@@ -778,8 +778,8 @@ function handleQuizSubmit(userId, payload) {
 
   const correctIndex = Number(quiz.correctIndex);
   const isCorrect = selectedIndex === correctIndex;
-  const multiplier = getQuizCoinMultiplier(dateKey);
-  const rewardCoins = Number(quiz.rewardCoins || 10) * multiplier;
+  const isBonusEvent = isDoubleCoinDate(dateKey);
+  const rewardCoins = calculateQuizRewardCoins(quiz.rewardCoins, dateKey);
   const earnedCoins = isCorrect ? rewardCoins : 0;
 
   const user = findUserById(userId);
@@ -799,7 +799,7 @@ function handleQuizSubmit(userId, payload) {
 
   let newBalance = Number(user.coins || 0);
   if (earnedCoins > 0) {
-    const memo = multiplier > 1 ? '오늘의 퀴즈 정답 적립 (2배 이벤트!)' : '오늘의 퀴즈 정답 적립';
+    const memo = isBonusEvent ? '오늘의 퀴즈 정답 적립 (보너스 이벤트!)' : '오늘의 퀴즈 정답 적립';
     newBalance = adjustUserCoins(userId, earnedCoins, 'QUIZ_REWARD', logId, memo);
   }
 
@@ -1612,19 +1612,26 @@ function sanitizeUser(u) {
   };
 }
 
-function getQuizCoinMultiplier(dateKey) {
+function isDoubleCoinDate(dateKey) {
   const key = String(dateKey || getKstDateKey());
-  return key >= DOUBLE_COIN_START_DATE ? 2 : 1;
+  return key >= DOUBLE_COIN_START_DATE;
+}
+
+function calculateQuizRewardCoins(baseReward, dateKey) {
+  const base = Number(baseReward || 10);
+  if (!isDoubleCoinDate(dateKey)) return base;
+  if (base <= 10) return 40;
+  if (base <= 15) return 50;
+  return base * 2;
 }
 
 function toPublicQuiz(q, dateKey) {
-  const multiplier = getQuizCoinMultiplier(dateKey);
   return {
     quizId: q.quizId,
     category: q.category,
     question: q.question,
     options: parseJsonArray(q.optionsJson),
-    rewardCoins: Number(q.rewardCoins || 10) * multiplier,
+    rewardCoins: calculateQuizRewardCoins(q.rewardCoins, dateKey),
   };
 }
 

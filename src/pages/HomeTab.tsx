@@ -76,11 +76,11 @@ export function HomeTab({ user, dailyQuiz, events, products, onNavigate }: HomeT
               </span>
               {doubleCoin ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3DC] px-2.5 py-0.5 text-[11px] font-extrabold text-[#9A6300]">
-                  🔥 코인 2배 이벤트 중!
+                  🔥 보너스 이벤트 중 (40~50C)!
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EF] px-2.5 py-0.5 text-[11px] font-bold text-[#2F6F5E]">
-                  12/18부터 정답 코인 2배!
+                  12/18부터 정답 코인 상향!
                 </span>
               )}
             </div>
