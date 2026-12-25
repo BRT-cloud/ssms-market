@@ -1,56 +1,41 @@
-const CACHE_NAME = 'maeum-craft-v5';
-const APP_SHELL = ['/', '/guide.html', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+// SSMS 마켓 운영 종료용 서비스 워커.
+// 기존 기기에 캐시된 옛 마켓 화면을 지우고, 스스로 등록 해제한 뒤 열린 창을 새 화면으로 다시 불러옵니다.
+// fetch 핸들러는 두지 않아 어떤 요청도 가로채지 않습니다.
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
-      .catch(() => undefined)
-  );
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-      )
-      .then(() => self.clients.claim())
-  );
-});
+    (async () => {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      } catch {
+        // ignore
+      }
 
-self.addEventListener('fetch', (event) => {
-  const req = event.request;
-  if (req.method !== 'GET') return;
+      try {
+        await self.registration.unregister();
+      } catch {
+        // ignore
+      }
 
-  const url = new URL(req.url);
-  // Google Apps Script 등 외부 도메인 요청은 그대로 네트워크로 전달
-  if (url.origin !== self.location.origin) return;
-
-  // Network-first 전략: 온라인이면 최신 파일 사용, 오프라인 시 캐시 폴백
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const copy = res.clone();
-          caches
-            .open(CACHE_NAME)
-            .then((cache) => cache.put(req, copy))
-            .catch(() => undefined);
-        }
-        return res;
-      })
-      .catch(async () => {
-        const cached = await caches.match(req);
-        if (cached) return cached;
-        if (req.mode === 'navigate') {
-          const fallback = await caches.match('/');
-          if (fallback) return fallback;
-        }
-        return new Response('오프라인 상태입니다.', { status: 503 });
-      })
+      try {
+        const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        await Promise.all(
+          clients.map((client) => {
+            try {
+              return Promise.resolve(client.navigate(client.url)).catch(() => undefined);
+            } catch {
+              return Promise.resolve();
+            }
+          })
+        );
+      } catch {
+        // ignore
+      }
+    })()
   );
 });
